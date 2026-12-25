@@ -1,9 +1,23 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+vi.mock("@tanstack/react-router", async () => {
+  const actual = await vi.importActual<typeof import("@tanstack/react-router")>("@tanstack/react-router");
+  return {
+    ...actual,
+    Link: ({ to, children, className }: any) => (
+      <a href={to} className={className}>
+        {children}
+      </a>
+    ),
+  };
+});
+
 import { StepAcademicRecord } from "@/components/onboarding/StepAcademicRecord";
 import { StepYourSkills } from "@/components/onboarding/StepYourSkills";
 import { getUserInitials, UserAvatar, validateAvatarFile } from "@/components/UserAvatar";
+import { LandingMagicCanvas } from "@/components/AlohomoraHero";
 import { resolveOnboardingStepTarget } from "@/routes/onboarding";
 import type { CurriculumCoursePayload } from "@/lib/api/types";
 import type { CourseRecord } from "@/lib/cgpa";
@@ -134,5 +148,84 @@ describe("UserAvatar validation and fallback rendering", () => {
     rerender(<UserAvatar name="Nadia Karim" avatarUrl="data:image/png;base64,abc" />);
     const img = screen.getByRole("img", { name: /nadia karim's profile picture/i }) as HTMLImageElement;
     expect(img.src).toContain("data:image/png;base64,abc");
+  });
+});
+
+describe("LandingMagicCanvas Day/Night modes and listener safety", () => {
+  it("renders Day mode with source-over, switches to Night mode without duplicating listeners, and cleans up on unmount", () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const originalRO = globalThis.ResizeObserver;
+    const originalMatchMedia = window.matchMedia;
+    const originalGetContext = HTMLCanvasElement.prototype.getContext;
+    const compositeModes: string[] = [];
+
+    const mockCtx = {
+      setTransform: vi.fn(),
+      fillRect: vi.fn(),
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      closePath: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      arc: vi.fn(),
+      ellipse: vi.fn(),
+      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      createRadialGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
+      get globalCompositeOperation() {
+        return "source-over";
+      },
+      set globalCompositeOperation(val: string) {
+        compositeModes.push(val);
+      },
+      globalAlpha: 1,
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+    };
+
+    HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue(mockCtx);
+    globalThis.ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+
+    window.matchMedia = vi.fn().mockReturnValue({
+      matches: true,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    });
+
+    const host = document.createElement("div");
+    const addSpy = vi.spyOn(host, "addEventListener");
+    const removeSpy = vi.spyOn(host, "removeEventListener");
+
+    const pointerCalls = (spy: typeof addSpy) =>
+      spy.mock.calls.filter(([ev]) => ["pointermove", "pointerdown", "pointerleave"].includes(String(ev)));
+
+    const { rerender, unmount } = render(<LandingMagicCanvas mode="day" />, { container: host });
+    expect(compositeModes).not.toContain("lighter");
+    const countAfterMount = pointerCalls(addSpy).length;
+
+    // Switching to Night uses 'lighter' on night canvas WITHOUT adding duplicate listeners
+    rerender(<LandingMagicCanvas mode="night" />);
+    expect(pointerCalls(addSpy).length).toBe(countAfterMount);
+    expect(compositeModes).toContain("lighter");
+
+    unmount();
+    expect(pointerCalls(removeSpy).length).toBe(3);
+    expect(errSpy).not.toHaveBeenCalled();
+
+    errSpy.mockRestore();
+    HTMLCanvasElement.prototype.getContext = originalGetContext;
+    globalThis.ResizeObserver = originalRO;
+    window.matchMedia = originalMatchMedia;
   });
 });

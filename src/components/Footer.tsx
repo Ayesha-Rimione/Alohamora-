@@ -16,10 +16,11 @@ function GitHubIcon({ className }: { className?: string }) {
 
 interface SiteFooterProps {
   variant?: "landing" | "app";
+  night?: boolean;
   className?: string;
 }
 
-export function SiteFooter({ variant = "landing", className }: SiteFooterProps) {
+export function SiteFooter({ variant = "landing", night = false, className }: SiteFooterProps) {
   const year = new Date().getFullYear();
 
   if (variant === "app") {
@@ -74,12 +75,20 @@ export function SiteFooter({ variant = "landing", className }: SiteFooterProps) 
   }
 
   return (
-    <footer className={cn("border-t border-gold-muted/30 bg-card/85 backdrop-blur-sm", className)}>
+    <footer
+      className={cn(
+        "border-t backdrop-blur-sm",
+        night
+          ? "border-[#e9c46a]/25 bg-[#070918]/90 text-[#f6ecd2]"
+          : "border-gold-muted/30 bg-card/85",
+        className,
+      )}
+    >
       <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
         <div className="grid gap-8 md:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,0.75fr))]">
           <div className="space-y-3">
-            <LogoLockup size={34} wordmarkClassName="text-lg" />
-            <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">
+            <LogoLockup size={34} wordmarkClassName={night ? "text-lg text-[#ffe3a1]" : "text-lg"} />
+            <p className={cn("max-w-sm text-sm leading-relaxed", night ? "text-[#f6ecd2]/80" : "text-muted-foreground")}>
               Career readiness, skill verification, and academic planning built to help university students bridge lectures and industry.
             </p>
             <div className="pt-1">
@@ -87,37 +96,42 @@ export function SiteFooter({ variant = "landing", className }: SiteFooterProps) 
                 href={GITHUB_REPO_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-2 text-sm font-semibold text-foreground transition-colors hover:border-gold-muted hover:text-plum"
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors",
+                  night
+                    ? "border-[#e9c46a]/45 bg-[#10142e] text-[#ffe3a1] hover:border-[#e9c46a]"
+                    : "border-border bg-background text-foreground hover:border-gold-muted hover:text-plum",
+                )}
               >
                 <GitHubIcon className="size-4" />
                 <span>View Source on GitHub</span>
-                <ArrowUpRight className="size-3.5 text-muted-foreground" aria-hidden />
+                <ArrowUpRight className={cn("size-3.5", night ? "text-[#e9c46a]" : "text-muted-foreground")} aria-hidden />
               </a>
             </div>
           </div>
 
           <div className="space-y-3">
-            <h2 className="font-display text-sm font-bold uppercase tracking-wider text-foreground">
+            <h2 className={cn("font-display text-sm font-bold uppercase tracking-wider", night ? "text-[#ffe3a1]" : "text-foreground")}>
               Career Portals
             </h2>
-            <ul className="space-y-2 text-sm text-muted-foreground">
+            <ul className={cn("space-y-2 text-sm", night ? "text-[#f6ecd2]/80 [&>li>a:hover]:text-[#ffe3a1]" : "text-muted-foreground [&>li>a:hover]:text-plum")}>
               <li>
-                <Link to="/map" className="hover:text-plum hover:underline">
+                <Link to="/map" className="hover:underline">
                   The Marauder Map
                 </Link>
               </li>
               <li>
-                <Link to="/potion-lab" className="hover:text-plum hover:underline">
+                <Link to="/potion-lab" className="hover:underline">
                   Potion Lab
                 </Link>
               </li>
               <li>
-                <Link to="/opportunities" className="hover:text-plum hover:underline">
+                <Link to="/opportunities" className="hover:underline">
                   Accio Opportunities
                 </Link>
               </li>
               <li>
-                <Link to="/restricted-section" className="hover:text-plum hover:underline">
+                <Link to="/restricted-section" className="hover:underline">
                   The Restricted Section
                 </Link>
               </li>
@@ -125,27 +139,27 @@ export function SiteFooter({ variant = "landing", className }: SiteFooterProps) 
           </div>
 
           <div className="space-y-3">
-            <h2 className="font-display text-sm font-bold uppercase tracking-wider text-foreground">
+            <h2 className={cn("font-display text-sm font-bold uppercase tracking-wider", night ? "text-[#ffe3a1]" : "text-foreground")}>
               Academic Suite
             </h2>
-            <ul className="space-y-2 text-sm text-muted-foreground">
+            <ul className={cn("space-y-2 text-sm", night ? "text-[#f6ecd2]/80 [&>li>a:hover]:text-[#ffe3a1]" : "text-muted-foreground [&>li>a:hover]:text-plum")}>
               <li>
-                <Link to="/spellbook" className="hover:text-plum hover:underline">
+                <Link to="/spellbook" className="hover:underline">
                   Spellbook
                 </Link>
               </li>
               <li>
-                <Link to="/grades" className="hover:text-plum hover:underline">
+                <Link to="/grades" className="hover:underline">
                   Accio Grades
                 </Link>
               </li>
               <li>
-                <Link to="/marauder-mode" className="hover:text-plum hover:underline">
+                <Link to="/marauder-mode" className="hover:underline">
                   Marauder Mode
                 </Link>
               </li>
               <li>
-                <Link to="/professor" className="hover:text-plum hover:underline">
+                <Link to="/professor" className="hover:underline">
                   Professor Who?
                 </Link>
               </li>
@@ -153,27 +167,27 @@ export function SiteFooter({ variant = "landing", className }: SiteFooterProps) 
           </div>
 
           <div className="space-y-3">
-            <h2 className="font-display text-sm font-bold uppercase tracking-wider text-foreground">
+            <h2 className={cn("font-display text-sm font-bold uppercase tracking-wider", night ? "text-[#ffe3a1]" : "text-foreground")}>
               Account
             </h2>
-            <ul className="space-y-2 text-sm text-muted-foreground">
+            <ul className={cn("space-y-2 text-sm", night ? "text-[#f6ecd2]/80 [&>li>a:hover]:text-[#ffe3a1]" : "text-muted-foreground [&>li>a:hover]:text-plum")}>
               <li>
-                <Link to="/dashboard" className="hover:text-plum hover:underline">
+                <Link to="/dashboard" className="hover:underline">
                   The Great Hall
                 </Link>
               </li>
               <li>
-                <Link to="/onboarding" className="hover:text-plum hover:underline">
+                <Link to="/onboarding" className="hover:underline">
                   Student Onboarding
                 </Link>
               </li>
               <li>
-                <Link to="/login" search={{ redirect: undefined }} className="hover:text-plum hover:underline">
+                <Link to="/login" search={{ redirect: undefined }} className="hover:underline">
                   Sign In
                 </Link>
               </li>
               <li>
-                <Link to="/register" className="hover:text-plum hover:underline">
+                <Link to="/register" className="hover:underline">
                   Create Account
                 </Link>
               </li>
@@ -181,7 +195,7 @@ export function SiteFooter({ variant = "landing", className }: SiteFooterProps) 
           </div>
         </div>
 
-        <div className="mt-8 flex flex-col gap-2 border-t border-border/70 pt-6 text-sm text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+        <div className={cn("mt-8 flex flex-col gap-2 border-t pt-6 text-sm sm:flex-row sm:items-center sm:justify-between", night ? "border-[#e9c46a]/20 text-[#f6ecd2]/75" : "border-border/70 text-muted-foreground")}>
           <p>© {year} Alohomora! · All rights reserved.</p>
           <p className="text-xs sm:text-sm">
             {USE_MOCK_API
