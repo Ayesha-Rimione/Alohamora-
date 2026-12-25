@@ -1,8 +1,9 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
-import { ArrowRight, Compass, FlaskConical, LogOut, Map as MapIcon, MessageCircle, Moon, Sparkles, Sun } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, Compass, FlaskConical, LogOut, Map as MapIcon, MessageCircle, Moon, Sparkles, Sun, Volume2, VolumeX } from "lucide-react";
 import { toast } from "sonner";
 import heroImg from "@/assets/hero-library.jpg";
+import landingThemeAudio from "@/assets/landing-theme.mp3";
 import { LandingMagicCanvas, type LandingTimeMode } from "@/components/AlohomoraHero";
 import { LogoLockup } from "@/components/Brand";
 import { SiteFooter } from "@/components/Footer";
@@ -35,6 +36,7 @@ export const Route = createFileRoute("/")({
 });
 
 const LANDING_THEME_STORAGE_KEY = "alohomora.landing.mode";
+const LANDING_SOUND_STORAGE_KEY = "alohomora.landing.sound";
 
 function readInitialLandingMode(): LandingTimeMode {
   if (typeof window === "undefined") return "night";
@@ -45,6 +47,17 @@ function readInitialLandingMode(): LandingTimeMode {
     // ignore storage access issues
   }
   return "night";
+}
+
+function readInitialSoundEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const stored = window.localStorage.getItem(LANDING_SOUND_STORAGE_KEY);
+    if (stored === "off") return false;
+  } catch {
+    // ignore storage access issues
+  }
+  return true;
 }
 
 const FEATURES = [
@@ -85,10 +98,77 @@ function Landing() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null | undefined>(undefined);
   const [signingOut, setSigningOut] = useState(false);
   const [landingMode, setLandingMode] = useState<LandingTimeMode>("night");
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [soundHydrated, setSoundHydrated] = useState<boolean>(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
     setLandingMode(readInitialLandingMode());
+    setSoundEnabled(readInitialSoundEnabled());
+    setSoundHydrated(true);
   }, []);
+
+  // Landing-page-only ambient soundtrack: starts automatically by default (or on first gesture if browser blocks unmuted autoplay)
+  useEffect(() => {
+    if (!soundHydrated) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    audio.volume = 0.45;
+    audio.loop = true;
+
+    if (!soundEnabled) {
+      audio.pause();
+      return;
+    }
+
+    let cancelled = false;
+    let resumeOnGesture: (() => void) | null = null;
+
+    const detachGestureListeners = () => {
+      if (!resumeOnGesture) return;
+      window.removeEventListener("pointerdown", resumeOnGesture);
+      window.removeEventListener("keydown", resumeOnGesture);
+      resumeOnGesture = null;
+    };
+
+    const tryPlay = () => {
+      if (cancelled || document.hidden) return;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === "function") {
+        playPromise.catch(() => {
+          // Browser blocked unmuted autoplay before user interaction — resume automatically on first click/tap/key
+          if (cancelled || resumeOnGesture) return;
+          resumeOnGesture = () => {
+            detachGestureListeners();
+            if (!cancelled && !document.hidden) {
+              audio.play().catch(() => {});
+            }
+          };
+          window.addEventListener("pointerdown", resumeOnGesture, { once: true, passive: true });
+          window.addEventListener("keydown", resumeOnGesture, { once: true, passive: true });
+        });
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.hidden) {
+        audio.pause();
+      } else {
+        tryPlay();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    tryPlay();
+
+    return () => {
+      cancelled = true;
+      detachGestureListeners();
+      document.removeEventListener("visibilitychange", handleVisibility);
+      audio.pause();
+    };
+  }, [soundEnabled, soundHydrated]);
 
   useEffect(() => {
     let mounted = true;
@@ -128,6 +208,27 @@ function Landing() {
     });
   }
 
+  function toggleSound() {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(LANDING_SOUND_STORAGE_KEY, next ? "on" : "off");
+      } catch {
+        // ignore storage errors
+      }
+      const audio = audioRef.current;
+      if (audio) {
+        if (next) {
+          audio.volume = 0.45;
+          audio.play().catch(() => {});
+        } else {
+          audio.pause();
+        }
+      }
+      return next;
+    });
+  }
+
   const isLoggedIn = Boolean(currentUser);
   const isNight = !isLoggedIn && landingMode === "night";
 
@@ -138,6 +239,7 @@ function Landing() {
         isNight && "text-[#f6ecd2]",
       )}
     >
+      <audio ref={audioRef} src={landingThemeAudio} loop preload="auto" aria-hidden="true" />
       {!isLoggedIn && <LandingMagicCanvas mode={landingMode} />}
 
       <header
@@ -153,6 +255,24 @@ function Landing() {
             <LogoLockup size={38} {...(isNight ? { wordmarkClassName: "text-[#ffe3a1]" } : {})} />
           </Link>
           <nav className="flex items-center gap-2 sm:gap-3">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={toggleSound}
+              aria-pressed={soundEnabled}
+              aria-label={soundEnabled ? "Turn landing music off" : "Turn landing music on"}
+              title={soundEnabled ? "Mute landing music" : "Play landing music"}
+              className={cn(
+                "min-h-[40px] min-w-[40px] size-10 rounded-full",
+                isNight
+                  ? "border-[#e9c46a]/60 bg-[#10142e]/85 text-[#ffe3a1] hover:bg-[#1b224a]"
+                  : "border-gold-muted/50 bg-card/90 text-plum hover:bg-gold/20",
+              )}
+            >
+              {soundEnabled ? <Volume2 className="size-4" aria-hidden /> : <VolumeX className="size-4" aria-hidden />}
+            </Button>
+
             {!isLoggedIn && (
               <Button
                 type="button"
