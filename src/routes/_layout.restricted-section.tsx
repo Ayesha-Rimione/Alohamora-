@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { DemoBadge } from "@/components/StatusPill";
 import { EmptyState } from "@/components/EmptyState";
+import { SkillIcon } from "@/components/icons/SkillIcon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -59,7 +60,11 @@ function ResourceCard({ res, saved, onSave }: { res: ResourceDef; saved: boolean
         </div>
 
         {/* chips: Free or Paid, level, time */}
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1 text-sm font-semibold text-foreground">
+            <SkillIcon skillId={res.skillId} size="xs" />
+            {getSkill(res.skillId)?.name ?? res.skillId}
+          </span>
           <span className={cn("rounded-full border px-3 py-1 text-sm font-bold", PRICE_COLOR[res.price])}>
             {res.price}
           </span>

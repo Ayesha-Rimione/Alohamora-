@@ -1,4 +1,5 @@
 import { Router } from "express";
+import multer from "multer";
 import { academicController } from "./academic.controller";
 import { requireAuth, optionalAuth } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
@@ -10,9 +11,15 @@ import {
   profileUpdateSchema,
 } from "./academic.schemas";
 
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024 },
+});
+
 const router = Router();
 
-// Curriculum catalog
+// Universities & Curriculum catalog
+router.get("/universities", optionalAuth, academicController.getUniversities);
 router.get("/curriculum", optionalAuth, academicController.getCurriculum);
 
 // Profile endpoints
@@ -23,6 +30,13 @@ router.put(
   validate({ body: profileUpdateSchema }),
   academicController.updateProfile,
 );
+router.post(
+  "/me/avatar",
+  requireAuth,
+  avatarUpload.single("avatar"),
+  academicController.updateAvatar,
+);
+router.delete("/me/avatar", requireAuth, academicController.deleteAvatar);
 
 // CGPA endpoints
 router.get("/me/cgpa", requireAuth, academicController.getCgpa);

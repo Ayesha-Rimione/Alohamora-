@@ -72,7 +72,15 @@ export class SkillsService {
         status: SkillStatus;
         confidence: number;
         evidence: string;
-        evidences: Array<{ id: string; url: string; notes?: string | null; verified: boolean; submittedAt: Date }>;
+        evidences: Array<{
+          id: string;
+          type: string;
+          title?: string;
+          url: string;
+          notes?: string | null;
+          verified: boolean;
+          submittedAt: Date;
+        }>;
       }
     > = {};
 
@@ -81,10 +89,12 @@ export class SkillsService {
         level: s.level,
         status: (s.status as SkillStatus) || LEVEL_TO_STATUS[s.level] || "missing",
         confidence: s.confidence,
-        evidence: s.evidenceSummary || s.evidences[0]?.url || "",
+        evidence: s.evidenceSummary || s.evidences[0]?.url || s.evidences[0]?.title || "",
         evidences: s.evidences.map((e) => ({
           id: e.id,
-          url: e.url,
+          type: e.type || "project",
+          ...(e.title ? { title: e.title } : {}),
+          url: e.url ?? "",
           notes: e.notes,
           verified: e.verified,
           submittedAt: e.submittedAt,
@@ -96,6 +106,11 @@ export class SkillsService {
   }
 
   async updateUserSkill(userId: string, skillId: string, input: UpdateSkillInput) {
+    const skillDef = await prisma.skill.findUnique({ where: { id: skillId } });
+    if (!skillDef) {
+      throw new AppError("not_found", `Unknown skill '${skillId}'`, 404);
+    }
+
     let level = input.level;
     let status = input.status;
 
@@ -128,11 +143,34 @@ export class SkillsService {
       level: updated.level,
       status: updated.status as SkillStatus,
       confidence: updated.confidence,
-      evidence: updated.evidenceSummary || "",
+      evidence: updated.evidenceSummary || updated.evidences[0]?.url || updated.evidences[0]?.title || "",
+      evidences: updated.evidences.map((e) => ({
+        id: e.id,
+        type: e.type || "project",
+        ...(e.title ? { title: e.title } : {}),
+        url: e.url ?? "",
+        notes: e.notes ?? undefined,
+        verified: e.verified,
+        submittedAt: e.submittedAt.toISOString(),
+      })),
     };
   }
 
+  async deleteUserSkill(userId: string, skillId: string) {
+    await prisma.skillEvidence.deleteMany({
+      where: { userId, skillId },
+    });
+    await prisma.userSkill.deleteMany({
+      where: { userId, skillId },
+    });
+  }
+
   async addEvidence(userId: string, skillId: string, input: AddEvidenceInput) {
+    const cleanUrl = input.url?.trim() || null;
+    const cleanTitle = input.title?.trim() || null;
+    const cleanNotes = input.notes?.trim() || null;
+    const summaryText = cleanUrl || cleanTitle || cleanNotes || "";
+
     const userSkill = await prisma.userSkill.upsert({
       where: { userId_skillId: { userId, skillId } },
       create: {
@@ -141,9 +179,11 @@ export class SkillsService {
         level: 2,
         status: "developing",
         confidence: 3,
-        evidenceSummary: input.url,
+        evidenceSummary: summaryText,
       },
-      update: {},
+      update: {
+        ...(summaryText ? { evidenceSummary: summaryText } : {}),
+      },
     });
 
     const evidence = await prisma.skillEvidence.create({
@@ -151,8 +191,10 @@ export class SkillsService {
         userId,
         userSkillId: userSkill.id,
         skillId,
-        url: input.url,
-        notes: input.notes,
+        type: input.type || "project",
+        title: cleanTitle,
+        url: cleanUrl,
+        notes: cleanNotes,
         verified: false, // Transparent: unverified self-submission until verified review
       },
     });
@@ -160,7 +202,9 @@ export class SkillsService {
     return {
       id: evidence.id,
       skillId: evidence.skillId,
-      url: evidence.url,
+      type: evidence.type || "project",
+      ...(evidence.title ? { title: evidence.title } : {}),
+      url: evidence.url ?? "",
       notes: evidence.notes ?? undefined,
       submittedAt: evidence.submittedAt.toISOString(),
       verified: evidence.verified,
@@ -226,7 +270,7 @@ export class SkillsService {
 
     // Check onboarding completion
     const onboarding = await prisma.onboardingProgress.findUnique({ where: { userId } });
-    const isOnboarded = Boolean(onboarding?.completedAt);
+    const isOnboarded = Boolean(onboarding?.completedAt || profile?.onboarded);
 
     const coverage = computeSkillCoverage(requirements, assessedMap);
     const { currentMilestoneIndex, milestones } = generateMarauderMapMilestones(

@@ -8,13 +8,13 @@ import {
   CalendarDays,
   Castle,
   ChevronLeft,
+  Compass,
   FlaskConical,
   LogOut,
   Map as MapIcon,
   Menu,
   MessageCircle,
   RotateCcw,
-  Trophy,
   UserRoundPen,
   X,
 } from "lucide-react";
@@ -25,8 +25,12 @@ import { toast } from "sonner";
 import { api, USE_MOCK_API } from "@/lib/api";
 
 import { LogoLockup } from "@/components/Brand";
+import { SiteFooter } from "@/components/Footer";
 import { Owl } from "@/components/Owl";
+import { UserAvatar } from "@/components/UserAvatar";
 import { DemoBadge } from "@/components/StatusPill";
+import { MissingHousePrompt } from "@/components/HouseSelector";
+import { getHouseDefinition } from "@/config/houses";
 import { useApp } from "@/state/app-state";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -65,7 +69,6 @@ const NAV: { group: string; items: NavItem[] }[] = [
       { to: "/marauder-mode", label: "Marauder Mode", hint: "Semester planner & deadlines", icon: CalendarDays },
       { to: "/grades", label: "Accio Grades", hint: "CGPA goal calculator", icon: Calculator },
       { to: "/owl-panic-room", label: "OWL Panic Room", hint: "Last-minute exam rescue", icon: AlarmClock },
-      { to: "/codex", label: "The Comeback Codex", hint: "Achievements, streaks & quests", icon: Trophy },
     ],
   },
   {
@@ -83,10 +86,20 @@ function findLabel(pathname: string): string {
 
 function SidebarContent({
   collapsed,
+  studentName,
+  avatarUrl,
+  house,
+  houseLabel,
   onNavigate,
+  onSignOut,
 }: {
   collapsed: boolean;
+  studentName: string;
+  avatarUrl?: string | null | undefined;
+  house?: string | null | undefined;
+  houseLabel?: string | undefined;
   onNavigate?: () => void;
+  onSignOut: () => void;
 }) {
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   return (
@@ -145,22 +158,63 @@ function SidebarContent({
           </ul>
         </div>
       ))}
-      {!collapsed && USE_MOCK_API && (
-        <p className="mt-auto px-5 pt-3 text-xs leading-relaxed text-fairy/60">
-          Alohomora! prototype · demo data only
-        </p>
-      )}
+      <div className="mt-auto space-y-2 px-3 pt-3 border-t border-gold/15">
+        <Link
+          to="/profile"
+          onClick={onNavigate}
+          className={cn(
+            "flex items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-lavender/10",
+            collapsed && "justify-center px-0",
+          )}
+        >
+          <UserAvatar name={studentName} avatarUrl={avatarUrl} house={house} size="sm" />
+          {!collapsed && (
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-cream">
+                {studentName || "Student"}
+              </span>
+              <span className="block truncate text-xs text-fairy/75">
+                {houseLabel || "My Profile"}
+              </span>
+            </span>
+          )}
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => {
+            onNavigate?.();
+            onSignOut();
+          }}
+          title={collapsed ? "Sign out" : undefined}
+          className={cn(
+            "group flex w-full items-center gap-3.5 rounded-xl px-3.5 py-3 text-base font-medium text-cream/85 transition-colors hover:bg-destructive/20 hover:text-cream min-h-[48px]",
+            collapsed && "justify-center px-0",
+          )}
+        >
+          <LogOut className="size-5 shrink-0 text-lavender group-hover:text-gold" />
+          {!collapsed && <span>{USE_MOCK_API ? "Sign out (demo)" : "Sign out"}</span>}
+        </button>
+      </div>
     </nav>
   );
 }
 
 function DashboardShell() {
-  const { state, resetDemo } = useApp();
+  const { state, profileLoaded, setHouse, signOut, resetDemo } = useApp();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (r) => r.location.pathname });
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [unread, setUnread] = useState(3);
+  const houseDef = getHouseDefinition(state.profile.house);
+  const needsHouseSelection = profileLoaded && !state.profile.house;
+
+  async function handleSignOut() {
+    await signOut();
+    toast.success("Signed out successfully. The owl waves goodbye. ✦");
+    navigate({ to: "/" });
+  }
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -179,6 +233,16 @@ function DashboardShell() {
       {/* Vanta FOG WebGL canvas mounted once behind all authenticated routes */}
       <VantaFogBackground />
 
+      {/* One-time Hogwarts House prompt for existing users without a saved House */}
+      <MissingHousePrompt
+        open={needsHouseSelection}
+        onSelectHouse={async (chosenHouse) => {
+          await setHouse(chosenHouse);
+          const def = getHouseDefinition(chosenHouse);
+          toast.success(`Welcome to ${def?.name ?? chosenHouse}! Your theme is saved.`);
+        }}
+      />
+
       {/* Desktop sidebar */}
       <aside
         className={cn(
@@ -186,7 +250,14 @@ function DashboardShell() {
           collapsed ? "w-[72px]" : "w-[272px]",
         )}
       >
-        <SidebarContent collapsed={collapsed} />
+        <SidebarContent
+          collapsed={collapsed}
+          studentName={state.profile.name || "Student"}
+          avatarUrl={state.profile.avatarUrl}
+          house={state.profile.house}
+          houseLabel={houseDef?.name}
+          onSignOut={handleSignOut}
+        />
         <button
           onClick={() => setCollapsed((c) => !c)}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -219,7 +290,15 @@ function DashboardShell() {
           >
             <X className="size-5" />
           </button>
-          <SidebarContent collapsed={false} onNavigate={() => setDrawerOpen(false)} />
+          <SidebarContent
+            collapsed={false}
+            studentName={state.profile.name || "Student"}
+            avatarUrl={state.profile.avatarUrl}
+            house={state.profile.house}
+            houseLabel={houseDef?.name}
+            onNavigate={() => setDrawerOpen(false)}
+            onSignOut={handleSignOut}
+          />
         </aside>
       </div>
 
@@ -288,22 +367,31 @@ function DashboardShell() {
                     className="flex items-center gap-2 rounded-full border border-gold-muted/30 bg-card py-1 pl-1 pr-2.5 transition-colors hover:bg-gold/15"
                     aria-label="Profile menu"
                   >
-                    <Owl size={26} animate={false} alt="" />
+                    <UserAvatar
+                      name={state.profile.name || "Student"}
+                      avatarUrl={state.profile.avatarUrl}
+                      house={state.profile.house}
+                      size="xs"
+                    />
                     <span className="hidden max-w-24 truncate text-xs font-semibold text-plum sm:inline">
                       {state.profile.name || "Student"}
                     </span>
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuContent align="end" className="w-60">
                   <DropdownMenuLabel>
                     <p className="text-sm font-semibold">{state.profile.name || "Student"}</p>
                     <p className="text-xs font-normal text-muted-foreground">
-                      {state.profile.degree} · {state.profile.academicYear}
+                      {houseDef ? `${houseDef.name} · ` : ""}
+                      {state.profile.degree || "University Student"}
                     </p>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => navigate({ to: "/map" })}>
-                    <UserRoundPen className="size-4" /> Edit career profile
+                  <DropdownMenuItem onClick={() => navigate({ to: "/profile" })}>
+                    <UserRoundPen className="size-4" /> Profile & House Theme
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => navigate({ to: "/onboarding", hash: "skills" })}>
+                    <Compass className="size-4" /> Edit career & skills
                   </DropdownMenuItem>
                   {USE_MOCK_API && (
                     <DropdownMenuItem
@@ -316,22 +404,7 @@ function DashboardShell() {
                     </DropdownMenuItem>
                   )}
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={async () => {
-                      if (!USE_MOCK_API) {
-                        try {
-                          await api.auth.logout();
-                        } catch {
-                          // ignore
-                        }
-                        toast.success("Signed out successfully. The owl waves goodbye. ✦");
-                        navigate({ to: "/login" });
-                      } else {
-                        toast("Signed out of the demo. The owl waves goodbye. ✦");
-                        navigate({ to: "/" });
-                      }
-                    }}
-                  >
+                  <DropdownMenuItem onClick={handleSignOut}>
                     <LogOut className="size-4" /> {USE_MOCK_API ? "Sign out (demo)" : "Sign out"}
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -356,13 +429,7 @@ function DashboardShell() {
           <Outlet />
         </main>
 
-        {USE_MOCK_API && (
-          <footer className="border-t border-gold-muted/25 py-4">
-            <p className="mx-auto max-w-[1440px] px-4 text-center text-sm text-muted-foreground sm:px-6 xl:px-8">
-              Alohomora! prototype · Opportunities, courses and sponsors shown are demo data, not live offers · Made with ✦ for university students in Bangladesh
-            </p>
-          </footer>
-        )}
+        <SiteFooter variant="app" />
       </div>
     </div>
   );

@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { PageHeader } from "@/components/PageHeader";
 import { DemoBadge } from "@/components/StatusPill";
 import { EmptyState } from "@/components/EmptyState";
+import { SkillIcon } from "@/components/icons/SkillIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -392,8 +393,9 @@ function Opportunities() {
                       selectedMatched.map((id) => (
                         <span
                           key={id}
-                          className="rounded-full bg-success/15 px-3 py-1 text-sm font-medium text-success"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-success/15 px-3 py-1 text-sm font-medium text-success"
                         >
+                          <SkillIcon skillId={id} size="xs" />
                           {getSkill(id)?.name}
                         </span>
                       ))
@@ -410,8 +412,9 @@ function Opportunities() {
                       selectedMissing.map((id) => (
                         <span
                           key={id}
-                          className="rounded-full bg-muted px-3 py-1 text-sm font-medium text-muted-foreground"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-sm font-medium text-muted-foreground"
                         >
+                          <SkillIcon skillId={id} size="xs" />
                           {getSkill(id)?.name}
                         </span>
                       ))

@@ -9,6 +9,7 @@ import {
   deadlineSchema,
   updateDeadlineSchema,
   planSettingsSchema,
+  regeneratePlanSchema,
   toggleTaskSchema,
 } from "./extras.schemas";
 
@@ -34,6 +35,7 @@ router.get("/me/activity", requireAuth, extrasController.getActivity);
 
 // Learning Plans (Potion Lab)
 router.get("/me/plan", requireAuth, extrasController.getPlan);
+router.post("/me/plan/regenerate", requireAuth, validate({ body: regeneratePlanSchema }), extrasController.regeneratePlan);
 router.put("/me/plan/settings", requireAuth, validate({ body: planSettingsSchema }), extrasController.updatePlanSettings);
 router.patch("/me/plan/tasks/:taskId", requireAuth, validate({ body: toggleTaskSchema }), extrasController.toggleTask);
 

@@ -79,7 +79,16 @@ export const extrasController = {
     try {
       const roleId = (req.query.roleId as string) || "aiml";
       const hours = Number(req.query.hours) || 8;
-      const plan = await svc.getPlan(req.user!.id, roleId, hours);
+      const regenerate = req.query.regenerate === "true";
+      const plan = await svc.getPlan(req.user!.id, roleId, hours, regenerate);
+      return res.status(200).json(plan);
+    } catch (e) { next(e); }
+  },
+  async regeneratePlan(req: Request, res: Response, next: NextFunction) {
+    try {
+      const roleId = req.body.roleId || "aiml";
+      const hoursPerWeek = Number(req.body.hoursPerWeek) || 8;
+      const plan = await svc.getPlan(req.user!.id, roleId, hoursPerWeek, true);
       return res.status(200).json(plan);
     } catch (e) { next(e); }
   },
@@ -91,7 +100,7 @@ export const extrasController = {
   },
   async toggleTask(req: Request, res: Response, next: NextFunction) {
     try {
-      const result = await svc.toggleTask(req.user!.id, req.params.taskId as string, req.body.done);
+      const result = await svc.toggleTask(req.user!.id, req.params.taskId as string, req.body);
       return res.status(200).json(result);
     } catch (e) { next(e); }
   },

@@ -6,8 +6,10 @@ export interface CourseInput {
   code: string;
   name: string;
   credits: number;
+  status?: string; // "completed" | "not_completed"
   grade: string;
   semester?: string;
+  rating?: number | null;
   confidence?: number;
 }
 
@@ -16,6 +18,8 @@ export interface CGPAResult {
   totalCredits: number;
   totalGradePoints: number;
   courseCount: number;
+  completedCourseCount: number;
+  gradedCourseCount: number;
 }
 
 export const UGC_GRADE_SCALE: Record<string, number> = {
@@ -41,14 +45,27 @@ export function calculateCGPA(
   options?: { handleRepeats?: boolean },
 ): CGPAResult {
   if (!courses || courses.length === 0) {
-    return { cgpa: 0, totalCredits: 0, totalGradePoints: 0, courseCount: 0 };
+    return {
+      cgpa: 0,
+      totalCredits: 0,
+      totalGradePoints: 0,
+      courseCount: 0,
+      completedCourseCount: 0,
+      gradedCourseCount: 0,
+    };
   }
 
+  // Only completed courses with a non-empty grade are eligible for CGPA calculation.
+  // Pending / not_completed courses and personal learning ratings never affect CGPA.
+  const eligibleCourses = courses.filter(
+    (c) => c.status !== "not_completed" && Boolean(c.grade && c.grade.trim()),
+  );
+
   // If handleRepeats is true, if a course code appears multiple times, the latest/highest grade is taken.
-  let effectiveCourses = courses;
+  let effectiveCourses = eligibleCourses;
   if (options?.handleRepeats) {
     const courseMap = new Map<string, CourseInput>();
-    for (const c of courses) {
+    for (const c of eligibleCourses) {
       const normalizedCode = c.code.trim().toUpperCase();
       const existing = courseMap.get(normalizedCode);
       if (!existing) {
@@ -66,25 +83,31 @@ export function calculateCGPA(
 
   let totalCredits = 0;
   let totalGradePoints = 0;
+  let gradedCourseCount = 0;
 
   for (const c of effectiveCourses) {
     const credits = Number(c.credits) || 0;
-    if (credits <= 0) continue;
+    if (credits <= 0) continue; // Zero-credit courses never affect credit-weighted CGPA
 
     const gradeLetter = c.grade ? c.grade.trim().toUpperCase() : "";
-    const points = scale[gradeLetter] !== undefined ? scale[gradeLetter] : scale[c.grade] ?? 0;
+    const points = scale[gradeLetter] !== undefined ? scale[gradeLetter] : scale[c.grade];
+    if (points === undefined) continue;
 
+    gradedCourseCount += 1;
     totalCredits += credits;
     totalGradePoints += credits * points;
   }
 
   const cgpa = totalCredits > 0 ? Number((totalGradePoints / totalCredits).toFixed(2)) : 0;
+  const completedCourseCount = courses.filter((c) => c.status !== "not_completed").length;
 
   return {
     cgpa,
     totalCredits,
     totalGradePoints: Number(totalGradePoints.toFixed(2)),
-    courseCount: effectiveCourses.length,
+    courseCount: courses.length,
+    completedCourseCount,
+    gradedCourseCount,
   };
 }
 

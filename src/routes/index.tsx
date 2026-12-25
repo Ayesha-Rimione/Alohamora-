@@ -1,11 +1,14 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { ArrowRight, Compass, FlaskConical, Map as MapIcon, MessageCircle, Sparkles, UserCheck } from "lucide-react";
+import { ArrowRight, Compass, FlaskConical, LogOut, Map as MapIcon, MessageCircle, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 import heroImg from "@/assets/hero-library.jpg";
 import { LogoLockup } from "@/components/Brand";
+import { SiteFooter } from "@/components/Footer";
 import { Owl } from "@/components/Owl";
 import { Button } from "@/components/ui/button";
 import { api, USE_MOCK_API, type AuthUser } from "@/lib/api";
+import { useApp } from "@/state/app-state";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -63,7 +66,9 @@ const STEPS = [
 ];
 
 function Landing() {
+  const { signOut } = useApp();
   const [currentUser, setCurrentUser] = useState<AuthUser | null | undefined>(undefined);
+  const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -79,6 +84,17 @@ function Landing() {
       mounted = false;
     };
   }, []);
+
+  async function handleLandingSignOut() {
+    setSigningOut(true);
+    try {
+      await signOut();
+      setCurrentUser(null);
+      toast.success("Signed out successfully. See you soon in the Great Hall!");
+    } finally {
+      setSigningOut(false);
+    }
+  }
 
   const isLoggedIn = Boolean(currentUser);
 
@@ -98,6 +114,17 @@ function Landing() {
                 >
                   Take the tour
                 </Link>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={signingOut}
+                  onClick={handleLandingSignOut}
+                  className="min-h-[40px] border-plum/30 bg-card font-semibold text-plum hover:bg-plum/10"
+                >
+                  <LogOut className="size-4 mr-1.5" />
+                  {signingOut ? "Signing out…" : "Sign out"}
+                </Button>
                 <Button asChild className="btn-sparkle glow-magic font-semibold">
                   <Link to="/dashboard">
                     Enter the Great Hall <ArrowRight className="size-4" />
@@ -163,7 +190,7 @@ function Landing() {
             </p>
           </div>
           <div className="relative animate-rise-in delay-1">
-            <div className="gold-frame overflow-hidden rounded-3xl shadow-[0_24px_60px_-20px_oklch(0.4_0.114_303.4/0.4)]">
+            <div className="gold-frame overflow-hidden rounded-3xl shadow-[0_24px_60px_-20px_var(--plum-deep)]">
               <img
                 src={heroImg}
                 alt="A candlelit enchanted library with ancient spellbooks and scrolls"
@@ -225,19 +252,16 @@ function Landing() {
                 {isLoggedIn ? "Begin your first chapter" : "Create your account to start"}
               </Link>
             </Button>
-            <span className="text-xs text-muted-foreground">Free prototype · demo data, no real listings yet</span>
+            {USE_MOCK_API && (
+              <span className="text-xs text-muted-foreground">
+                Demo mode active · Sample opportunities and courses labeled inline
+              </span>
+            )}
           </div>
         </div>
       </section>
 
-      <footer className="border-t border-gold-muted/25 py-6">
-        <div className="mx-auto flex max-w-6xl flex-col items-center gap-2 px-4 text-center sm:px-6">
-          <LogoLockup size={28} wordmarkClassName="text-base" />
-          <p className="text-xs text-muted-foreground">
-            Alohomora! · A career-readiness prototype for university students in Bangladesh · All opportunities, courses and sponsors are demo data
-          </p>
-        </div>
-      </footer>
+      <SiteFooter variant="landing" />
     </div>
   );
 }

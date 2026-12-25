@@ -31,6 +31,17 @@ describe("CGPA Calculations", () => {
     expect(result.cgpa).toBe(0);
   });
 
+  it("excludes zero-credit and not_completed courses and ignores personal ratings", () => {
+    const courses: CourseRecord[] = [
+      { id: "1", code: "CSC 183", name: "Programming C", credits: 3, status: "completed", grade: "A-", semester: "2nd Semester", rating: 2 },
+      { id: "2", code: "ART 103", name: "Professional Etiquette", credits: 0, status: "completed", grade: "A", semester: "3rd Semester", rating: 5 },
+      { id: "3", code: "CSC 283", name: "DBMS", credits: 3, status: "not_completed", grade: "", semester: "4th Semester", rating: 5 },
+    ];
+    const result = calculateCGPA(courses);
+    expect(result.totalCredits).toBe(3);
+    expect(result.cgpa).toBe(3.75);
+  });
+
   it("calculates required future GPA correctly", () => {
     // Hand-checked calculation:
     // Current: 60 credits at 3.00 CGPA -> 180 points

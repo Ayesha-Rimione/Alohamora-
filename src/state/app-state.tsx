@@ -15,6 +15,8 @@ import {
   type ReactNode,
 } from "react";
 import type { SkillStatus } from "@/data/skills";
+import { applyHouseTheme, isHogwartsHouse } from "@/config/houses";
+import type { HogwartsHouse } from "@/lib/api/types";
 import { calculateCGPA, type CGPAResult, type CourseRecord } from "@/lib/cgpa";
 import { api, USE_MOCK_API } from "@/lib/api";
 
@@ -29,12 +31,16 @@ export interface Profile {
   name: string;
   studentId: string;
   university: string;
+  avatarUrl?: string | null;
+  house?: HogwartsHouse | null;
   degree: string;
+  phone?: string;
   academicYear: string;
   semester: string;
   weeklyHours: number;
   targetRole: string;
   links: string;
+  gradeScale?: Record<string, number>;
 }
 
 export interface AppState {
@@ -84,10 +90,14 @@ export const seedState: AppState = {
 
 interface AppContextValue {
   state: AppState;
+  profileLoaded: boolean;
   cgpaResult: CGPAResult;
   /** Merge-patch any part of the state. */
   update: (patch: Partial<AppState>) => void;
   setProfile: (patch: Partial<Profile>) => void;
+  setHouse: (house: HogwartsHouse) => Promise<void>;
+  refreshAccountProfile: () => Promise<void>;
+  signOut: () => Promise<void>;
   setSkill: (id: string, entry: SkillEntry) => void;
   addCourse: (course: Omit<CourseRecord, "id"> | CourseRecord) => void;
   updateCourse: (id: string, patch: Partial<CourseRecord>) => void;
@@ -122,55 +132,85 @@ function loadStored(): AppState | null {
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AppState>(seedState);
+  const [profileLoaded, setProfileLoaded] = useState<boolean>(USE_MOCK_API);
+
+  const refreshAccountProfile = useCallback(async () => {
+    if (USE_MOCK_API) {
+      const user = await api.auth.getCurrentUser().catch(() => null);
+      if (user?.house && isHogwartsHouse(user.house)) {
+        setState((prev) => ({
+          ...prev,
+          profile: { ...prev.profile, house: user.house ?? null },
+        }));
+      }
+      setProfileLoaded(true);
+      return;
+    }
+
+    try {
+      const user = await api.auth.getCurrentUser();
+      if (!user) {
+        applyHouseTheme(null);
+        setProfileLoaded(false);
+        return;
+      }
+
+      const [profile, courses, skills] = await Promise.all([
+        api.user.getProfile().catch(() => null),
+        api.courses.getCourses().catch(() => []),
+        api.skills.getSkills().catch(() => ({})),
+      ]);
+
+      const resolvedHouse = isHogwartsHouse(profile?.house)
+        ? profile.house
+        : isHogwartsHouse(user.house)
+          ? user.house
+          : null;
+
+      applyHouseTheme(resolvedHouse);
+
+      setState((prev) => ({
+        ...prev,
+        onboarded: profile?.onboarded ?? false,
+        targetCgpa: profile?.targetCgpa ?? 0,
+        upcomingCredits: profile?.upcomingCredits ?? 0,
+        profile: {
+          name: profile?.name || user.name || "",
+          studentId: profile?.studentId || user.studentId || "",
+          university: profile?.university || user.university || "",
+          avatarUrl: profile?.avatarUrl ?? user.avatarUrl ?? null,
+          house: resolvedHouse,
+          degree: profile?.degree || "",
+          ...(profile?.phone ? { phone: profile.phone } : {}),
+          academicYear: profile?.academicYear || "",
+          semester: profile?.semester || "",
+          weeklyHours: profile?.weeklyHours || 8,
+          targetRole: profile?.targetRole || "",
+          links: profile?.links || "",
+          ...(profile?.gradeScale ? { gradeScale: profile.gradeScale } : {}),
+        },
+        courses: courses || [],
+        skills: skills && typeof skills === "object" ? (skills as any) : {},
+      }));
+      setProfileLoaded(true);
+    } catch {
+      setProfileLoaded(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (USE_MOCK_API) {
       const stored = loadStored();
       if (stored) setState(stored);
+      refreshAccountProfile();
       return;
     }
+    refreshAccountProfile();
+  }, [refreshAccountProfile]);
 
-    let active = true;
-    async function loadBackendData() {
-      try {
-        const user = await api.auth.getCurrentUser();
-        if (!user || !active) return;
-
-        const [profile, courses, skills] = await Promise.all([
-          api.user.getProfile().catch(() => null),
-          api.courses.getCourses().catch(() => []),
-          api.skills.getSkills().catch(() => ({})),
-        ]);
-
-        if (!active) return;
-
-        setState((prev) => ({
-          ...prev,
-          onboarded: profile?.onboarded ?? false,
-          targetCgpa: profile?.targetCgpa ?? 0,
-          upcomingCredits: profile?.upcomingCredits ?? 0,
-          profile: {
-            name: profile?.name || user.name || "",
-            studentId: profile?.studentId || user.studentId || "",
-            university: profile?.university || user.university || "",
-            degree: profile?.degree || "",
-            academicYear: profile?.academicYear || "",
-            semester: profile?.semester || "",
-            weeklyHours: profile?.weeklyHours || 8,
-            targetRole: profile?.targetRole || "",
-            links: profile?.links || "",
-          },
-          courses: courses || [],
-          skills: skills && typeof skills === "object" ? (skills as any) : {},
-        }));
-      } catch {
-        // Unauthenticated or network error
-      }
-    }
-
-    loadBackendData();
-    return () => { active = false; };
-  }, []);
+  useEffect(() => {
+    applyHouseTheme(state.profile.house ?? null);
+  }, [state.profile.house]);
 
   useEffect(() => {
     if (!USE_MOCK_API) return;
@@ -187,16 +227,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setProfile = useCallback((patch: Partial<Profile>) => {
     setState((prev) => ({ ...prev, profile: { ...prev.profile, ...patch } }));
-    if (!USE_MOCK_API) {
-      api.user.updateProfile(patch).catch(() => {});
+    if (patch.house !== undefined) {
+      applyHouseTheme(patch.house);
     }
+    if (!USE_MOCK_API) {
+      const apiPatch: Partial<Profile> = { ...patch };
+      if (apiPatch.house === null) delete apiPatch.house;
+      api.user.updateProfile(apiPatch as any).catch(() => {});
+    }
+  }, []);
+
+  const setHouse = useCallback(async (house: HogwartsHouse) => {
+    applyHouseTheme(house);
+    setState((prev) => ({
+      ...prev,
+      profile: { ...prev.profile, house },
+    }));
+    await api.user.updateProfile({ house });
   }, []);
 
   const setSkill = useCallback((id: string, entry: SkillEntry) => {
     setState((prev) => ({ ...prev, skills: { ...prev.skills, [id]: entry } }));
     if (!USE_MOCK_API) {
       api.skills.updateSkill(id, {
-        level: entry.level,
+        ...(entry.level !== undefined ? { level: entry.level } : {}),
         status: entry.status,
         confidence: entry.confidence,
         evidence: entry.evidence,
@@ -302,14 +356,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setState(seedState);
   }, []);
 
-  const cgpaResult = useMemo(() => calculateCGPA(state.courses), [state.courses]);
+  const signOut = useCallback(async () => {
+    try {
+      await api.auth.logout();
+    } catch {
+      // proceed with client-side cleanup even if request fails
+    }
+    applyHouseTheme(null);
+    setProfileLoaded(false);
+    if (!USE_MOCK_API) {
+      setState(seedState);
+    }
+  }, []);
+
+  const cgpaResult = useMemo(
+    () => calculateCGPA(state.courses, state.profile.gradeScale),
+    [state.courses, state.profile.gradeScale],
+  );
 
   const value = useMemo(
     () => ({
       state,
+      profileLoaded,
       cgpaResult,
       update,
       setProfile,
+      setHouse,
+      refreshAccountProfile,
+      signOut,
       setSkill,
       addCourse,
       updateCourse,
@@ -323,9 +397,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
+      profileLoaded,
       cgpaResult,
       update,
       setProfile,
+      setHouse,
+      refreshAccountProfile,
+      signOut,
       setSkill,
       addCourse,
       updateCourse,

@@ -8,6 +8,8 @@ import type { DemoDeadline } from "@/data/academic";
 import type { Opportunity } from "@/data/opportunities";
 import type { Resource } from "@/data/resources";
 
+export type HogwartsHouse = "gryffindor" | "slytherin" | "hufflepuff" | "ravenclaw";
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -15,16 +17,49 @@ export interface AuthUser {
   university: string;
   studentId: string;
   emailVerified: boolean;
+  avatarUrl?: string | null;
+  house?: HogwartsHouse | null;
 }
 
 export interface UserProfile extends AuthUser {
+  house?: HogwartsHouse | null;
+  avatarUrl?: string | null;
   degree: string;
+  phone?: string;
   academicYear: string;
   semester: string;
   weeklyHours: number;
   targetRole: string;
   links: string;
+  targetCgpa?: number;
+  upcomingCredits?: number;
   onboarded: boolean;
+  gradeScale?: Record<string, number>;
+}
+
+export interface UniversityInfo {
+  id: string;
+  name: string;
+  shortName: string;
+  domain?: string | null;
+  gradingScale: Record<string, number>;
+}
+
+export interface CurriculumCoursePayload {
+  code: string;
+  name: string;
+  credits: number;
+  semester: number;
+  description?: string | null;
+  topics?: string | null;
+  projects?: string | null;
+  co1?: string | null;
+  co2?: string | null;
+  co3?: string | null;
+  co4?: string | null;
+  co5?: string | null;
+  program?: string;
+  curriculumVersion?: string;
 }
 
 export interface RegisterInput {
@@ -33,6 +68,8 @@ export interface RegisterInput {
   email: string;
   studentId: string;
   password: string;
+  house: HogwartsHouse;
+  avatarUrl?: string;
 }
 
 export type AuthErrorCode =
@@ -61,16 +98,21 @@ export class ApiError extends Error {
   }
 }
 
+export type EvidenceType = "project" | "coursework" | "assessment" | "certificate" | "other";
+
 export interface SkillEntryPayload {
   level: number; // 0 to 4
   status: SkillStatus;
   confidence: number;
   evidence: string;
+  evidences?: EvidenceItem[];
 }
 
 export interface EvidenceItem {
   id: string;
   skillId: string;
+  type?: EvidenceType;
+  title?: string;
   url: string;
   notes?: string;
   submittedAt: string;
@@ -124,15 +166,19 @@ export interface OnboardingState {
   skills: Record<string, SkillEntryPayload>;
   targetCgpa: number;
   upcomingCredits: number;
+  currentStep?: number;
   onboarded: boolean;
+  completedAt?: string | null;
 }
 
 export interface SaveOnboardingPayload {
   step?: number;
+  house?: HogwartsHouse;
   name?: string;
   studentId?: string;
   university?: string;
   degree?: string;
+  phone?: string;
   academicYear?: string;
   semester?: string;
   weeklyHours?: number;
@@ -144,8 +190,10 @@ export interface SaveOnboardingPayload {
     code: string;
     name: string;
     credits: number;
+    status?: "completed" | "not_completed";
     grade: string;
     semester?: string;
+    rating?: number | null;
     confidence?: number;
   }>;
   skills?: Record<string, {
@@ -153,6 +201,12 @@ export interface SaveOnboardingPayload {
     status?: "demonstrated" | "developing" | "missing";
     confidence?: number;
     evidence?: string;
+    evidences?: Array<{
+      type?: EvidenceType;
+      title?: string;
+      url?: string;
+      notes?: string;
+    }>;
   }>;
   finish?: boolean;
 }
@@ -176,6 +230,9 @@ export interface AuthApi {
 export interface UserApi {
   getProfile(): Promise<UserProfile | null>;
   updateProfile(patch: Partial<UserProfile>): Promise<UserProfile>;
+  uploadAvatar(input: File | string): Promise<{ avatarUrl: string | null }>;
+  deleteAvatar(): Promise<{ avatarUrl: string | null }>;
+  getUniversities(): Promise<UniversityInfo[]>;
 }
 
 export interface CoursesApi {
@@ -183,6 +240,7 @@ export interface CoursesApi {
   addCourse(course: Omit<CourseRecord, "id">): Promise<CourseRecord>;
   updateCourse(id: string, patch: Partial<CourseRecord>): Promise<CourseRecord>;
   deleteCourse(id: string): Promise<void>;
+  getCurriculum(params?: { semester?: number; q?: string }): Promise<CurriculumCoursePayload[]>;
 }
 
 export interface CgpaApi {
@@ -197,7 +255,8 @@ export interface RolesApi {
 export interface SkillsApi {
   getSkills(): Promise<Record<string, SkillEntryPayload>>;
   updateSkill(skillId: string, entry: Partial<SkillEntryPayload>): Promise<SkillEntryPayload>;
-  addEvidence(skillId: string, evidence: { url: string; notes?: string }): Promise<EvidenceItem>;
+  deleteSkill(skillId: string): Promise<void>;
+  addEvidence(skillId: string, evidence: { type?: EvidenceType; title?: string; url?: string; notes?: string }): Promise<EvidenceItem>;
   deleteEvidence(id: string): Promise<void>;
 }
 
@@ -205,10 +264,35 @@ export interface MapApi {
   getMap(roleId?: string): Promise<MapPayload>;
 }
 
+export interface PlanTaskRecord {
+  id: string;
+  week: number;
+  day: string;
+  kind: "Learn" | "Practice" | "Build" | "Share";
+  title: string;
+  skill: string;
+  hours: number;
+  minutes: number;
+  url?: string;
+  reason?: string;
+  done: boolean;
+}
+
+export interface PlanResponse {
+  planId?: string;
+  roleId?: string;
+  hoursPerWeek?: number;
+  tasks: PlanTaskRecord[];
+}
+
 export interface PlanApi {
-  getPlan(roleId: string, hoursPerWeek: number): Promise<{ tasks: Array<{ id: string; week: number; title: string; skill: string; hours: number; done: boolean }> }>;
-  updateSettings(settings: { hoursPerWeek: number }): Promise<void>;
-  toggleTask(taskId: string, done: boolean): Promise<void>;
+  getPlan(roleId: string, hoursPerWeek: number, regenerate?: boolean): Promise<PlanResponse>;
+  regeneratePlan(roleId: string, hoursPerWeek: number): Promise<PlanResponse>;
+  updateSettings(settings: { hoursPerWeek: number; roleId?: string }): Promise<void>;
+  toggleTask(
+    taskId: string,
+    patch: boolean | { done?: boolean; day?: string; minutes?: number; week?: number },
+  ): Promise<void>;
 }
 
 export interface OpportunitiesApi {
@@ -218,15 +302,58 @@ export interface OpportunitiesApi {
   removeBookmark(itemId: string): Promise<void>;
 }
 
+export interface DeadlineRecord {
+  id: string;
+  title: string;
+  course: string;
+  date: string;
+  time?: string | null;
+  type: "assignment" | "quiz" | "exam" | "project" | "lab" | "other";
+  status: "pending" | "completed" | "overdue";
+  notes?: string | null;
+}
+
 export interface DeadlinesApi {
-  getDeadlines(): Promise<DemoDeadline[]>;
-  addDeadline(deadline: Omit<DemoDeadline, "id">): Promise<DemoDeadline>;
-  updateDeadline(id: string, patch: Partial<DemoDeadline>): Promise<DemoDeadline>;
+  getDeadlines(): Promise<DeadlineRecord[]>;
+  addDeadline(deadline: Omit<DeadlineRecord, "id" | "status">): Promise<DeadlineRecord>;
+  updateDeadline(id: string, patch: Partial<DeadlineRecord>): Promise<DeadlineRecord>;
   deleteDeadline(id: string): Promise<void>;
 }
 
+export interface ActivityAchievement {
+  id: string;
+  title: string;
+  description: string;
+  earned: boolean;
+  progressLabel: string;
+}
+
+export interface ActivityFeedItem {
+  id: string;
+  kind: "course" | "skill" | "evidence" | "session" | "deadline" | "chat";
+  title: string;
+  detail: string;
+  at: string;
+}
+
+export interface ActivityResponse {
+  weeklyHours: number;
+  streakDays: number;
+  completedQuests: number;
+  totalPlanTasksCount?: number;
+  completedCoursesCount?: number;
+  totalCoursesCount?: number;
+  skillsCount?: number;
+  evidenceCount?: number;
+  completedDeadlinesCount?: number;
+  badgesEarnedCount?: number;
+  totalBadgesCount?: number;
+  achievements?: ActivityAchievement[];
+  recentActivity?: ActivityFeedItem[];
+}
+
 export interface ActivityApi {
-  getActivity(): Promise<{ weeklyHours: number; streakDays: number; completedQuests: number }>;
+  getActivity(): Promise<ActivityResponse>;
 }
 
 export interface ChatApi {

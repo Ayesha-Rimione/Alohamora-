@@ -38,11 +38,17 @@ export function errorHandler(
     });
   }
 
-  // Handle Prisma unique constraint error
+  // Handle Prisma unique constraint error & Multer size limits
   if (typeof err === "object" && err !== null && "code" in err) {
-    const prismaErr = err as { code: string; meta?: { target?: string[] } };
-    if (prismaErr.code === "P2002") {
-      const field = prismaErr.meta?.target?.join(", ") || "field";
+    const codeErr = err as { code: string; meta?: { target?: string[] } };
+    if (codeErr.code === "LIMIT_FILE_SIZE") {
+      return res.status(400).json({
+        code: "validation",
+        message: "Uploaded file exceeds the maximum allowed size.",
+      });
+    }
+    if (codeErr.code === "P2002") {
+      const field = codeErr.meta?.target?.join(", ") || "field";
       return res.status(409).json({
         code: "conflict",
         message: `A record with this ${field} already exists.`,

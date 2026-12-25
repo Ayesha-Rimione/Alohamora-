@@ -1,19 +1,36 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Clock, ExternalLink, FlaskConical, RotateCcw, Sparkles } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  ExternalLink,
+  FlaskConical,
+  Loader2,
+  RotateCcw,
+  Sparkles,
+  Target,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/PageHeader";
-import { DemoBadge } from "@/components/StatusPill";
-import { Owl } from "@/components/Owl";
+import { SkillIcon } from "@/components/icons/SkillIcon";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { api, USE_MOCK_API, type PlanTaskRecord } from "@/lib/api";
+import { generatePlan } from "@/data/plan";
+import { getCareer, getSkill } from "@/data/skills";
 import { useApp } from "@/state/app-state";
-import { generatePlan, type PlanTask } from "@/data/plan";
-import { getSkill } from "@/data/skills";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_layout/potion-lab")({
@@ -22,10 +39,10 @@ export const Route = createFileRoute("/_layout/potion-lab")({
       { title: "Potion Lab — Alohomora!" },
       {
         name: "description",
-        content: "A personalized, hands-on weekly learning plan brewed around your schedule and skill gaps.",
+        content: "Interactive weekly learning schedule tailored to your career goal, skills, and coursework.",
       },
       { property: "og:title", content: "Potion Lab — Alohomora!" },
-      { property: "og:description", content: "Your weekly learning plan, brewed around real life." },
+      { property: "og:description", content: "Interactive weekly learning planner." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -33,427 +50,561 @@ export const Route = createFileRoute("/_layout/potion-lab")({
   component: PotionLab,
 });
 
-const KIND_COLOR: Record<PlanTask["kind"], string> = {
-  Learn: "bg-lavender/25 text-plum border-lavender/50",
-  Practice: "bg-gold/20 text-gold-muted border-gold-muted/40",
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+
+const KIND_BADGE: Record<PlanTaskRecord["kind"], string> = {
+  Learn: "bg-lavender/35 text-plum border-lavender/60",
+  Practice: "bg-gold/25 text-foreground border-gold-muted/50",
   Build: "bg-success/15 text-success border-success/40",
-  Share: "bg-purple-rich/15 text-purple-rich border-purple-rich/40",
+  Share: "bg-card text-foreground border-border",
 };
+
+function todayWeekdayName(): string {
+  return ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][new Date().getDay()] ?? "Monday";
+}
+
+function buildLocalFallbackTasks(
+  roleId: string,
+  skills: Record<string, { status: "demonstrated" | "developing" | "missing" }>,
+  hoursPerWeek: number,
+  doneMap: Record<string, boolean>,
+): PlanTaskRecord[] {
+  const weeks = generatePlan(roleId || "aiml", skills, hoursPerWeek, 0);
+  return weeks.flatMap((w, wi) =>
+    w.tasks.map((t) => ({
+      id: t.id,
+      week: wi + 1,
+      day: t.day,
+      kind: t.kind,
+      title: t.title,
+      skill: w.focusSkill,
+      hours: Math.max(1, Math.round(t.minutes / 60)),
+      minutes: t.minutes,
+      ...(t.url ? { url: t.url } : {}),
+      reason: `Tailored to ${getCareer(roleId || "aiml").title} requirements`,
+      done: Boolean(doneMap[t.id]),
+    })),
+  );
+}
 
 function PotionLab() {
   const { state, setProfile, toggle } = useApp();
-  const [variant, setVariant] = useState(0);
-  const [showRestOfWeek, setShowRestOfWeek] = useState(false);
-  const [expandedWeeks, setExpandedWeeks] = useState<Record<string, boolean>>({});
+  const effectiveRoleId = state.profile.targetRole || "aiml";
+  const career = getCareer(effectiveRoleId);
 
-  const plan = useMemo(
-    () => generatePlan(state.profile.targetRole, state.skills, state.profile.weeklyHours, variant),
-    [state.profile.targetRole, state.skills, state.profile.weeklyHours, variant],
+  const [tasks, setTasks] = useState<PlanTaskRecord[]>(() =>
+    USE_MOCK_API
+      ? buildLocalFallbackTasks(effectiveRoleId, state.skills, state.profile.weeklyHours || 8, state.planDone)
+      : [],
   );
+  const [loading, setLoading] = useState(!USE_MOCK_API);
+  const [regenerating, setRegenerating] = useState(false);
+  const [activeWeek, setActiveWeek] = useState(1);
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
+  const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
+  const [hoursDraft, setHoursDraft] = useState<number>(state.profile.weeklyHours || 8);
 
-  const allTasks = plan.flatMap((w) => w.tasks);
-  const doneCount = allTasks.filter((t) => state.planDone[t.id]).length;
-  const percent = allTasks.length ? Math.round((doneCount / allTasks.length) * 100) : 0;
+  useEffect(() => {
+    setHoursDraft(state.profile.weeklyHours || 8);
+  }, [state.profile.weeklyHours]);
 
-  function regenerate() {
-    setVariant((v) => v + 1);
-    toast.success("Re-brewed! A fresh plan, prioritizing your weakest skill areas.");
+  const loadPlan = useCallback(async () => {
+    if (USE_MOCK_API) {
+      setTasks(buildLocalFallbackTasks(effectiveRoleId, state.skills, hoursDraft, state.planDone));
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await api.plan.getPlan(effectiveRoleId, hoursDraft);
+      setTasks(res.tasks ?? []);
+    } catch {
+      // Fallback to transparent client planner if offline
+      setTasks(buildLocalFallbackTasks(effectiveRoleId, state.skills, hoursDraft, state.planDone));
+    } finally {
+      setLoading(false);
+    }
+  }, [effectiveRoleId, hoursDraft, state.skills, state.planDone]);
+
+  useEffect(() => {
+    loadPlan();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveRoleId]);
+
+  async function handleRegenerate(nextHours = hoursDraft) {
+    setRegenerating(true);
+    try {
+      setProfile({ weeklyHours: nextHours });
+      if (USE_MOCK_API) {
+        setTasks(buildLocalFallbackTasks(effectiveRoleId, state.skills, nextHours, state.planDone));
+        toast.success("Weekly learning schedule regenerated around your skills & courses.");
+        return;
+      }
+      await api.plan.updateSettings({ hoursPerWeek: nextHours, roleId: effectiveRoleId });
+      const fresh = await api.plan.regeneratePlan(effectiveRoleId, nextHours);
+      setTasks(fresh.tasks ?? []);
+      setActiveWeek(1);
+      toast.success("Learning plan regenerated from your latest skills, coursework & hours.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not regenerate learning plan.");
+    } finally {
+      setRegenerating(false);
+    }
   }
 
-  const currentWeek = plan[0];
-  const laterWeeks = plan.slice(1);
-  const currentWeekSkill = currentWeek ? getSkill(currentWeek.focusSkill) : undefined;
+  async function handleToggleComplete(task: PlanTaskRecord) {
+    const nextDone = !task.done;
+    setUpdatingTaskId(task.id);
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, done: nextDone } : t)));
+    if (USE_MOCK_API) toggle("planDone", task.id);
 
-  // Split current week tasks into "Do this next" (top 3) and "Rest of this week"
-  const currentWeekTasks = currentWeek?.tasks ?? [];
-  const nextTasks = currentWeekTasks.slice(0, 3);
-  const restOfWeekTasks = currentWeekTasks.slice(3);
+    try {
+      if (!USE_MOCK_API) {
+        await api.plan.toggleTask(task.id, { done: nextDone });
+      }
+      if (nextDone) toast.success(`Completed: ${task.title}`);
+    } catch {
+      // Revert optimistic update on server failure
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, done: !nextDone } : t)));
+      toast.error("Could not update session completion.");
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  }
 
-  const toggleWeekExpanded = (weekId: string) => {
-    setExpandedWeeks((prev) => ({
-      ...prev,
-      [weekId]: !prev[weekId],
-    }));
-  };
+  async function handleReschedule(task: PlanTaskRecord, nextDay: string) {
+    if (nextDay === task.day) return;
+    const prevDay = task.day;
+    setUpdatingTaskId(task.id);
+    setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, day: nextDay } : t)));
+
+    try {
+      if (!USE_MOCK_API) {
+        await api.plan.toggleTask(task.id, { day: nextDay });
+      }
+      toast.success(`Moved session to ${nextDay}.`);
+    } catch {
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, day: prevDay } : t)));
+      toast.error("Could not reschedule session.");
+    } finally {
+      setUpdatingTaskId(null);
+    }
+  }
+
+  const weekNumbers = useMemo(() => {
+    const set = new Set<number>(tasks.map((t) => t.week));
+    return set.size > 0 ? Array.from(set).sort((a, b) => a - b) : [1];
+  }, [tasks]);
+
+  const currentWeekTasks = useMemo(() => {
+    const byDayOrder = (a: PlanTaskRecord, b: PlanTaskRecord) =>
+      WEEKDAYS.indexOf(a.day as (typeof WEEKDAYS)[number]) -
+      WEEKDAYS.indexOf(b.day as (typeof WEEKDAYS)[number]);
+    return tasks.filter((t) => t.week === activeWeek).sort(byDayOrder);
+  }, [tasks, activeWeek]);
+
+  const totalDone = tasks.filter((t) => t.done).length;
+  const totalPct = tasks.length > 0 ? Math.round((totalDone / tasks.length) * 100) : 0;
+
+  const weekDone = currentWeekTasks.filter((t) => t.done).length;
+  const weekPct =
+    currentWeekTasks.length > 0 ? Math.round((weekDone / currentWeekTasks.length) * 100) : 0;
+
+  const todayName = todayWeekdayName();
+  const todaysPriorities = useMemo(() => {
+    const matchingToday = tasks.filter(
+      (t) => t.week === 1 && t.day.toLowerCase() === todayName.toLowerCase() && !t.done,
+    );
+    if (matchingToday.length > 0) return matchingToday.slice(0, 2);
+    return tasks.filter((t) => !t.done).slice(0, 2);
+  }, [tasks, todayName]);
+
+  const focusSkillsThisWeek = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const t of currentWeekTasks) {
+      if (t.skill && !seen.has(t.skill)) {
+        seen.add(t.skill);
+        list.push(t.skill);
+      }
+    }
+    return list;
+  }, [currentWeekTasks]);
+
+  function toggleExpand(taskId: string) {
+    setExpandedTaskIds((prev) => ({ ...prev, [taskId]: !prev[taskId] }));
+  }
 
   return (
-    <div className="space-y-12">
+    <div className="space-y-8">
       <PageHeader
         title="Potion Lab"
-        subtitle="Your weekly learning plan."
+        subtitle={`Weekly schedule tailored for ${career.title}, your skills, and coursework.`}
         icon={<FlaskConical className="size-8" />}
         actions={
-          <Button onClick={regenerate} variant="outline" className="gold-frame bg-card font-semibold min-h-[48px] text-base px-5">
-            <RotateCcw className="size-5 mr-2" /> Re-brew my plan
+          <Button
+            type="button"
+            onClick={() => handleRegenerate(hoursDraft)}
+            disabled={regenerating || loading}
+            className="btn-sparkle min-h-[48px] px-5 text-base font-semibold"
+          >
+            {regenerating ? (
+              <Loader2 className="size-4 mr-2 animate-spin" />
+            ) : (
+              <RotateCcw className="size-4 mr-2" />
+            )}
+            Regenerate plan
           </Button>
         }
       />
 
-      {/* Row of 3 large cards */}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {/* Card 1: Hours per week */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-muted-foreground text-base font-medium">Hours per week</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-baseline justify-between">
-              <span className="font-display text-4xl font-bold text-gold-muted">
-                {state.profile.weeklyHours}h
-              </span>
-              <span className="text-sm text-muted-foreground">Adjust pace</span>
+      {/* Unified Compact Control & Progress Workspace Bar */}
+      <section className="rounded-3xl border border-gold-muted/35 bg-card p-5 sm:p-6 shadow-xs">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)] items-center">
+          {/* Study Budget Control */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-sm font-semibold text-foreground">
+              <span>Weekly Study Budget</span>
+              <span className="font-display text-xl font-bold text-plum">{hoursDraft} hrs / wk</span>
             </div>
             <Slider
               id="pl-hours"
-              className="py-2"
-              value={[state.profile.weeklyHours]}
-              onValueChange={(v) => setProfile({ weeklyHours: v[0] ?? state.profile.weeklyHours })}
+              value={[hoursDraft]}
+              onValueChange={(v) => setHoursDraft(v[0] ?? hoursDraft)}
               min={2}
-              max={30}
+              max={24}
               step={1}
-              aria-label="Weekly hours available for learning"
+              aria-label="Weekly study hours"
             />
-          </CardContent>
-        </Card>
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>Adjust & apply to reshape sessions</span>
+              {hoursDraft !== state.profile.weeklyHours && (
+                <button
+                  type="button"
+                  onClick={() => handleRegenerate(hoursDraft)}
+                  disabled={regenerating}
+                  className="font-bold text-plum underline hover:text-gold-muted"
+                >
+                  Apply {hoursDraft}h pace
+                </button>
+              )}
+            </div>
+          </div>
 
-        {/* Card 2: Progress ring / overview */}
-        <Card className="flex flex-col justify-between">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-muted-foreground text-base font-medium">Plan Progress</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
+          {/* Overall Progress */}
+          <div className="space-y-2 border-t lg:border-t-0 lg:border-l border-border pt-4 lg:pt-0 lg:pl-6">
             <div className="flex items-baseline justify-between">
-              <span className="font-display text-4xl font-bold text-foreground">
-                {doneCount} of {allTasks.length}
+              <span className="text-sm font-semibold text-muted-foreground">Overall Plan Progress</span>
+              <span className="font-display text-xl font-bold text-foreground">
+                {totalDone} / {tasks.length} sessions ({totalPct}%)
               </span>
-              <span className="text-sm font-semibold text-gold-muted">{percent}% done</span>
             </div>
             <div
               className="h-3 w-full overflow-hidden rounded-full bg-muted"
               role="progressbar"
-              aria-valuenow={percent}
+              aria-valuenow={totalPct}
               aria-valuemin={0}
               aria-valuemax={100}
             >
               <div
                 className="progress-magic h-full rounded-full transition-all duration-500"
-                style={{ width: `${percent}%` }}
+                style={{ width: `${totalPct}%` }}
               />
             </div>
-          </CardContent>
-        </Card>
-
-        {/* Card 3: This week's focus */}
-        <Card className="flex flex-col justify-between md:col-span-2 xl:col-span-1">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-muted-foreground text-base font-medium">This Week's Focus</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            <div className="font-display text-2xl sm:text-3xl font-bold text-foreground truncate">
-              {currentWeekSkill?.name ?? "Skill Focus"}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {currentWeekTasks.length} sessions scheduled · ~
-              {Math.round(currentWeekTasks.reduce((s, t) => s + t.minutes, 0) / 60)}h total
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Do this next section */}
-      <section className="space-y-6">
-        <div>
-          <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
-            Do this next
-          </h2>
-          <p className="text-sm text-muted-foreground mt-1">
-            Top priorities to keep your momentum going this week.
-          </p>
-        </div>
-
-        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-          {nextTasks.map((task) => {
-            const isDone = Boolean(state.planDone[task.id]);
-            return (
-              <Card
-                key={task.id}
-                className={cn(
-                  "flex flex-col justify-between transition-colors",
-                  isDone ? "border-success/40 bg-success/5" : "border-border bg-card",
-                )}
-              >
-                <div className="space-y-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <span
-                      className={cn(
-                        "rounded-full border px-3.5 py-1 text-sm font-bold uppercase tracking-wider",
-                        KIND_COLOR[task.kind],
-                      )}
-                    >
-                      {task.kind}
-                    </span>
-                    <Checkbox
-                      id={`chk-${task.id}`}
-                      checked={isDone}
-                      onCheckedChange={() => {
-                        toggle("planDone", task.id);
-                        if (!isDone) {
-                          toast("Progress saved — task completed!");
-                        }
-                      }}
-                      className="size-6"
-                      aria-label={`Mark task done: ${task.title}`}
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor={`chk-${task.id}`}
-                      className={cn(
-                        "block cursor-pointer font-sans text-lg font-semibold leading-snug text-foreground",
-                        isDone && "line-through opacity-70",
-                      )}
-                    >
-                      {task.title}
-                    </label>
-                    <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
-                      <Clock className="size-4" aria-hidden /> {task.day} · {task.minutes} min
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-4 border-t border-border/40 mt-4">
-                  {task.url ? (
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="w-full min-h-[44px] text-sm font-medium"
-                    >
-                      <a href={task.url} target="_blank" rel="noopener noreferrer">
-                        Open resource <ExternalLink className="size-4 ml-1.5" aria-hidden />
-                      </a>
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="w-full min-h-[44px] text-sm font-medium"
-                      onClick={() => toggle("planDone", task.id)}
-                    >
-                      {isDone ? "Mark incomplete" : "Mark as done"}
-                    </Button>
-                  )}
-                </div>
-              </Card>
-            );
-          })}
-        </div>
-
-        {/* Rest of this week (collapsible) */}
-        {restOfWeekTasks.length > 0 && (
-          <div className="pt-2">
-            <Button
-              variant="ghost"
-              onClick={() => setShowRestOfWeek((prev) => !prev)}
-              className="text-base font-semibold text-gold-muted hover:text-foreground"
-            >
-              {showRestOfWeek ? (
-                <>
-                  <ChevronUp className="size-5 mr-2" /> Hide remaining tasks
-                </>
-              ) : (
-                <>
-                  <ChevronDown className="size-5 mr-2" /> Show {restOfWeekTasks.length} more tasks for this week
-                </>
-              )}
-            </Button>
-
-            {showRestOfWeek && (
-              <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3 mt-4">
-                {restOfWeekTasks.map((task) => {
-                  const isDone = Boolean(state.planDone[task.id]);
-                  return (
-                    <Card
-                      key={task.id}
-                      className={cn(
-                        "flex flex-col justify-between transition-colors",
-                        isDone ? "border-success/40 bg-success/5" : "border-border bg-card",
-                      )}
-                    >
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <span
-                            className={cn(
-                              "rounded-full border px-3.5 py-1 text-sm font-bold uppercase tracking-wider",
-                              KIND_COLOR[task.kind],
-                            )}
-                          >
-                            {task.kind}
-                          </span>
-                          <Checkbox
-                            id={`chk-${task.id}`}
-                            checked={isDone}
-                            onCheckedChange={() => {
-                              toggle("planDone", task.id);
-                              if (!isDone) {
-                                toast("Progress saved — task completed!");
-                              }
-                            }}
-                            className="size-6"
-                            aria-label={`Mark task done: ${task.title}`}
-                          />
-                        </div>
-
-                        <div>
-                          <label
-                            htmlFor={`chk-${task.id}`}
-                            className={cn(
-                              "block cursor-pointer font-sans text-lg font-semibold leading-snug text-foreground",
-                              isDone && "line-through opacity-70",
-                            )}
-                          >
-                            {task.title}
-                          </label>
-                          <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
-                            <Clock className="size-4" aria-hidden /> {task.day} · {task.minutes} min
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="pt-4 border-t border-border/40 mt-4">
-                        {task.url ? (
-                          <Button
-                            asChild
-                            variant="outline"
-                            size="sm"
-                            className="w-full min-h-[44px] text-sm font-medium"
-                          >
-                            <a href={task.url} target="_blank" rel="noopener noreferrer">
-                              Open resource <ExternalLink className="size-4 ml-1.5" aria-hidden />
-                            </a>
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="w-full min-h-[44px] text-sm font-medium"
-                            onClick={() => toggle("planDone", task.id)}
-                          >
-                            {isDone ? "Mark incomplete" : "Mark as done"}
-                          </Button>
-                        )}
-                      </div>
-                    </Card>
-                  );
-                })}
-              </div>
-            )}
           </div>
-        )}
+
+          {/* Active Career & Week Focus */}
+          <div className="space-y-2 border-t lg:border-t-0 lg:border-l border-border pt-4 lg:pt-0 lg:pl-6">
+            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <span className="flex items-center gap-1.5">
+                <Target className="size-3.5 text-gold-muted" />
+                {career.title}
+              </span>
+              <Link to="/profile" className="text-plum hover:underline normal-case font-semibold">
+                Change goal
+              </Link>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {focusSkillsThisWeek.length > 0 ? (
+                focusSkillsThisWeek.map((sid) => {
+                  const sk = getSkill(sid);
+                  return (
+                    <span
+                      key={sid}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground"
+                    >
+                      <SkillIcon skillId={sid} size="xs" />
+                      {sk?.name ?? sid}
+                    </span>
+                  );
+                })
+              ) : (
+                <span className="text-sm text-muted-foreground">Set a career goal in Profile</span>
+              )}
+            </div>
+          </div>
+        </div>
       </section>
 
-      {/* Later weeks section */}
-      {laterWeeks.length > 0 && (
-        <section className="space-y-4">
-          <h2 className="font-display text-2xl font-bold tracking-tight text-foreground">
-            Upcoming Weeks
-          </h2>
+      {/* Today's Priorities Banner */}
+      <section aria-label="Today's priorities" className="rounded-3xl border border-plum/25 bg-plum/5 p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <Sparkles className="size-5 text-plum" />
+            <h2 className="font-display text-xl font-bold text-foreground">
+              Today&apos;s Priorities ({todayName})
+            </h2>
+          </div>
+          <span className="text-xs font-semibold text-muted-foreground">
+            {state.courses.length} course{state.courses.length === 1 ? "" : "s"} &amp;{" "}
+            {Object.keys(state.skills).length} skill{Object.keys(state.skills).length === 1 ? "" : "s"} factored in
+          </span>
+        </div>
 
-          <div className="space-y-3">
-            {laterWeeks.map((week, idx) => {
-              const weekNumber = idx + 2;
-              const skill = getSkill(week.focusSkill);
-              const done = week.tasks.filter((t) => state.planDone[t.id]).length;
-              const isExpanded = Boolean(expandedWeeks[week.id]);
-
+        {loading ? (
+          <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" /> Brewing your weekly schedule…
+          </div>
+        ) : todaysPriorities.length === 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-success/35 bg-success/10 p-4">
+            <p className="text-sm sm:text-base font-medium text-foreground">
+              All sessions in your current batch are completed!
+            </p>
+            <Button size="sm" onClick={() => handleRegenerate(hoursDraft)} className="font-semibold">
+              Brew next batch
+            </Button>
+          </div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2">
+            {todaysPriorities.map((task) => {
+              const sk = getSkill(task.skill);
               return (
                 <div
-                  key={week.id}
-                  className="rounded-2xl border border-border bg-card overflow-hidden transition-colors"
+                  key={task.id}
+                  className="flex items-center justify-between gap-4 rounded-2xl border border-border bg-card p-4 shadow-xs"
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleWeekExpanded(week.id)}
-                    className="w-full p-5 sm:p-6 flex items-center justify-between text-left hover:bg-muted/30 transition-colors"
-                    aria-expanded={isExpanded}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6">
-                      <span className="font-display text-lg font-bold text-foreground">
-                        Week {weekNumber} · {skill?.name ?? "Skill"}
-                      </span>
-                      <span className="text-sm font-medium text-muted-foreground">
-                        {done}/{week.tasks.length} done
-                      </span>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Checkbox
+                      checked={task.done}
+                      disabled={updatingTaskId === task.id}
+                      onCheckedChange={() => handleToggleComplete(task)}
+                      aria-label={`Mark ${task.title} complete`}
+                      className="size-6 shrink-0"
+                    />
+                    {sk && <SkillIcon skillId={sk.id} size="md" />}
+                    <div className="min-w-0">
+                      <p className="font-semibold text-base text-foreground truncate">{task.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {task.day} · {task.minutes} min · {task.kind}
+                      </p>
                     </div>
-                    {isExpanded ? (
-                      <ChevronUp className="size-5 text-muted-foreground" />
-                    ) : (
-                      <ChevronDown className="size-5 text-muted-foreground" />
-                    )}
-                  </button>
-
-                  {isExpanded && (
-                    <div className="px-5 pb-6 sm:px-6 pt-2 border-t border-border/40">
-                      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3 mt-3">
-                        {week.tasks.map((task) => {
-                          const isDone = Boolean(state.planDone[task.id]);
-                          return (
-                            <div
-                              key={task.id}
-                              className={cn(
-                                "flex items-start gap-3 rounded-xl border p-4 transition-colors",
-                                isDone ? "border-success/40 bg-success/5" : "border-border bg-card",
-                              )}
-                            >
-                              <Checkbox
-                                id={`chk-${task.id}`}
-                                checked={isDone}
-                                onCheckedChange={() => toggle("planDone", task.id)}
-                                className="size-5 mt-0.5"
-                                aria-label={`Mark task done: ${task.title}`}
-                              />
-                              <div className="min-w-0 flex-1">
-                                <label
-                                  htmlFor={`chk-${task.id}`}
-                                  className={cn(
-                                    "block cursor-pointer text-base font-medium leading-snug text-foreground",
-                                    isDone && "line-through opacity-70",
-                                  )}
-                                >
-                                  {task.title}
-                                </label>
-                                <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-                                  <span>{task.day}</span>
-                                  <span>·</span>
-                                  <span>{task.minutes} min</span>
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
+                  </div>
+                  {(task.url || sk?.resource.url) && (
+                    <Button asChild variant="outline" size="sm" className="shrink-0 font-semibold">
+                      <a href={task.url || sk?.resource.url} target="_blank" rel="noopener noreferrer">
+                        Open <ExternalLink className="size-3.5 ml-1" />
+                      </a>
+                    </Button>
                   )}
                 </div>
               );
             })}
           </div>
-        </section>
-      )}
+        )}
+      </section>
 
-      {/* Encouragement */}
-      <div className="flex flex-wrap items-center gap-6 rounded-2xl border border-gold-muted/40 bg-gold/10 p-6 sm:p-8">
-        <Owl size={64} alt="" />
-        <p className="min-w-52 flex-1 text-base leading-relaxed text-foreground">
-          {percent === 0
-            ? "Your learning schedule is set. Start with one session today — consistent small steps build demonstrable proof."
-            : percent < 100
-              ? `You've completed ${percent}% of your active plan. Unfinished tasks carry over automatically with zero stress.`
-              : "Full plan complete! Re-brew for a fresh batch whenever you're ready for the next milestone."}
-        </p>
-        <DemoBadge label="Mock planner" />
-      </div>
+      {/* Interactive Weekly Schedule Timeline */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="font-display text-2xl font-bold text-foreground mr-2">Weekly Timeline</h2>
+            {weekNumbers.map((wk) => {
+              const wkTasks = tasks.filter((t) => t.week === wk);
+              const wkDone = wkTasks.filter((t) => t.done).length;
+              return (
+                <button
+                  key={wk}
+                  type="button"
+                  onClick={() => setActiveWeek(wk)}
+                  className={cn(
+                    "min-h-[40px] rounded-xl border px-4 py-1.5 text-sm font-semibold transition-colors",
+                    activeWeek === wk
+                      ? "border-plum bg-plum text-gold shadow-xs"
+                      : "border-border bg-card text-foreground hover:border-gold-muted",
+                  )}
+                >
+                  Week {wk} ({wkDone}/{wkTasks.length})
+                </button>
+              );
+            })}
+          </div>
+
+          <span className="text-sm font-semibold text-muted-foreground">
+            Week {activeWeek}: {weekPct}% completed
+          </span>
+        </div>
+
+        {/* Vertical Timeline of Sessions */}
+        <div className="rounded-3xl border border-border bg-card overflow-hidden shadow-xs">
+          {loading ? (
+            <div className="flex flex-col items-center justify-center py-12 text-center">
+              <Loader2 className="size-7 animate-spin text-gold-muted" />
+              <p className="mt-2 text-sm text-muted-foreground">Loading your weekly sessions…</p>
+            </div>
+          ) : currentWeekTasks.length === 0 ? (
+            <div className="p-8 text-center space-y-3">
+              <p className="text-base font-semibold text-foreground">No sessions planned for Week {activeWeek}</p>
+              <Button onClick={() => handleRegenerate(hoursDraft)} className="font-semibold">
+                Generate Plan
+              </Button>
+            </div>
+          ) : (
+            <ul className="divide-y divide-border/70">
+              {currentWeekTasks.map((task) => {
+                const isExpanded = Boolean(expandedTaskIds[task.id]);
+                const skillDef = getSkill(task.skill);
+                const resourceUrl = task.url || skillDef?.resource.url;
+
+                return (
+                  <li
+                    key={task.id}
+                    className={cn(
+                      "transition-colors",
+                      task.done ? "bg-success/5" : "hover:bg-background/60",
+                    )}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 sm:px-6 sm:py-4">
+                      {/* Left: Day column + Checkbox + Skill Icon + Title */}
+                      <div className="flex items-start sm:items-center gap-3.5 min-w-0 flex-1">
+                        <div className="w-24 shrink-0 hidden sm:flex items-center gap-1.5 text-sm font-bold text-plum">
+                          <Calendar className="size-3.5 text-gold-muted" />
+                          <span>{task.day.slice(0, 3)}</span>
+                        </div>
+
+                        <Checkbox
+                          id={`pl-task-${task.id}`}
+                          checked={task.done}
+                          disabled={updatingTaskId === task.id}
+                          onCheckedChange={() => handleToggleComplete(task)}
+                          aria-label={`Mark session done: ${task.title}`}
+                          className="size-6 mt-0.5 sm:mt-0 shrink-0"
+                        />
+
+                        {skillDef && <SkillIcon skillId={skillDef.id} size="md" />}
+
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={cn(
+                                "rounded-full border px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider",
+                                KIND_BADGE[task.kind] ?? KIND_BADGE.Practice,
+                              )}
+                            >
+                              {task.kind}
+                            </span>
+                            <span className="sm:hidden text-xs font-bold text-plum">{task.day}</span>
+                            <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                              <Clock className="size-3.5" /> {task.minutes} min
+                            </span>
+                          </div>
+
+                          <label
+                            htmlFor={`pl-task-${task.id}`}
+                            className={cn(
+                              "mt-1 block cursor-pointer font-semibold text-base text-foreground",
+                              task.done && "line-through opacity-60",
+                            )}
+                          >
+                            {task.title}
+                          </label>
+                        </div>
+                      </div>
+
+                      {/* Right: Done indicator + Expand details toggle */}
+                      <div className="flex items-center gap-2 shrink-0 justify-end">
+                        {task.done && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-1 text-xs font-bold text-success">
+                            <CheckCircle2 className="size-3.5" /> Done
+                          </span>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => toggleExpand(task.id)}
+                          aria-expanded={isExpanded}
+                          className="min-h-[38px] text-sm font-semibold text-plum hover:bg-gold/15"
+                        >
+                          {isExpanded ? "Hide details" : "Details & Reschedule"}
+                          {isExpanded ? (
+                            <ChevronUp className="size-4 ml-1" />
+                          ) : (
+                            <ChevronDown className="size-4 ml-1" />
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+
+                    {/* Expandable Exercise, Resource & Reschedule Drawer */}
+                    {isExpanded && (
+                      <div className="border-t border-border/50 bg-background/70 px-4 py-4 sm:px-6 space-y-4">
+                        <div className="grid gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] items-start">
+                          <div className="space-y-2 text-sm">
+                            {task.reason && (
+                              <p className="text-muted-foreground">
+                                <strong className="text-foreground">Why recommended:</strong> {task.reason}
+                              </p>
+                            )}
+                            {skillDef?.quest && (
+                              <p className="text-foreground">
+                                <strong>Practical exercise:</strong> {skillDef.quest}
+                              </p>
+                            )}
+                            {resourceUrl && (
+                              <a
+                                href={resourceUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 font-semibold text-plum hover:underline pt-1"
+                              >
+                                Open learning material: {skillDef?.resource.title ?? "Resource"}{" "}
+                                <ExternalLink className="size-3.5" />
+                              </a>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-start md:justify-end gap-2.5">
+                            <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                              Reschedule day:
+                            </span>
+                            <Select
+                              value={task.day}
+                              disabled={updatingTaskId === task.id}
+                              onValueChange={(day) => handleReschedule(task, day)}
+                            >
+                              <SelectTrigger className="h-9 w-[150px] bg-card text-sm font-semibold">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {WEEKDAYS.map((d) => (
+                                  <SelectItem key={d} value={d}>
+                                    {d}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </section>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import { type AnyZodObject } from "zod";
+import { z } from "zod";
 
 // Augment Express Request to carry validated, type-coerced query/params
 declare global {
@@ -13,9 +13,9 @@ declare global {
 }
 
 export function validate(schema: {
-  body?: AnyZodObject;
-  query?: AnyZodObject;
-  params?: AnyZodObject;
+  body?: z.ZodTypeAny;
+  query?: z.ZodTypeAny;
+  params?: z.ZodTypeAny;
 }) {
   return async (req: Request, _res: Response, next: NextFunction) => {
     try {

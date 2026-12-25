@@ -1,10 +1,16 @@
 import { createFileRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState, type FormEvent } from "react";
-import { Eye, EyeOff, Loader2, UserPlus } from "lucide-react";
+import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { Camera, Eye, EyeOff, Loader2, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import { LogoLockup } from "@/components/Brand";
 import { Owl } from "@/components/Owl";
+import { HouseSelectorGrid } from "@/components/HouseSelector";
+import {
+  readAvatarAsDataUrl,
+  UserAvatar,
+  validateAvatarFile,
+} from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +22,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { api, ApiError, passwordStrength, validatePassword, validateStudentId, validateUniversityEmail } from "@/lib/api";
+import { api, ApiError, passwordStrength, validatePassword, validateStudentId, validateUniversityEmail, type HogwartsHouse } from "@/lib/api";
+import { applyHouseTheme } from "@/config/houses";
 import { UNIVERSITIES } from "@/config/universities";
 import { useApp } from "@/state/app-state";
 import { cn } from "@/lib/utils";
@@ -44,6 +51,8 @@ interface FieldErrors {
   university?: string;
   email?: string;
   studentId?: string;
+  house?: string;
+  avatar?: string;
   password?: string;
   confirm?: string;
   agree?: string;
@@ -55,6 +64,9 @@ function Register() {
   const [university, setUniversity] = useState(UNIVERSITIES[0]?.name ?? "");
   const [email, setEmail] = useState("");
   const [studentId, setStudentId] = useState("");
+  const [house, setHouse] = useState<HogwartsHouse | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [agree, setAgree] = useState(false);
@@ -72,6 +84,7 @@ function Register() {
     if (emailError) next.email = emailError;
     const idError = validateStudentId(studentId);
     if (idError) next.studentId = idError;
+    if (!house) next.house = "Select your Hogwarts House to set your academy identity.";
     const pwError = validatePassword(password);
     if (pwError) next.password = pwError;
     if (confirm !== password) next.confirm = "Passwords don't match.";
@@ -79,16 +92,46 @@ function Register() {
     return next;
   }
 
+  async function handleAvatarChange(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const msg = validateAvatarFile(file);
+    if (msg) {
+      setErrors((prev) => ({ ...prev, avatar: msg }));
+      e.target.value = "";
+      return;
+    }
+    try {
+      const dataUrl = await readAvatarAsDataUrl(file);
+      setAvatarPreview(dataUrl);
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next.avatar;
+        return next;
+      });
+    } catch {
+      setErrors((prev) => ({ ...prev, avatar: "Could not read selected image." }));
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     setFormError("");
     const next = validate();
-    console.log("[Register UI] Validation errors:", JSON.stringify(next));
     setErrors(next);
-    if (Object.keys(next).length > 0) return;
+    if (Object.keys(next).length > 0 || !house) return;
     setBusy(true);
     try {
-      await api.auth.register({ fullName, university, email, studentId, password });
+      await api.auth.register({
+        fullName,
+        university,
+        email,
+        studentId,
+        password,
+        house,
+        ...(avatarPreview ? { avatarUrl: avatarPreview } : {}),
+      });
+      applyHouseTheme(house);
       toast.success("Account created! Check your university email for the 6-digit code. ✦");
       navigate({ to: "/verify-email", search: { email: email.trim().toLowerCase() } });
     } catch (err) {
@@ -106,7 +149,7 @@ function Register() {
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-4 py-10">
-      <main className="w-full max-w-lg">
+      <main className="w-full max-w-2xl">
         <div className="mb-6 flex justify-center">
           <Link to="/" aria-label="Alohomora! home">
             <LogoLockup size={44} />
@@ -178,6 +221,88 @@ function Register() {
                 aria-invalid={Boolean(errors.studentId)}
               />
               {errors.studentId && <FieldError message={errors.studentId} />}
+            </div>
+
+            <div className="space-y-2.5 pt-2 border-t border-border/70">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-base font-bold text-foreground">
+                  Choose Your Hogwarts House <span className="text-destructive">*</span>
+                </Label>
+                <span className="text-xs text-muted-foreground">
+                  Sets your Alohomora! accent theme
+                </span>
+              </div>
+              <HouseSelectorGrid
+                value={house}
+                onChange={(selectedHouse) => {
+                  setHouse(selectedHouse);
+                  applyHouseTheme(selectedHouse);
+                  if (errors.house) {
+                    setErrors((prev) => {
+                      const { house: _h, ...rest } = prev;
+                      return rest;
+                    });
+                  }
+                }}
+              />
+              {errors.house && <FieldError message={errors.house} />}
+            </div>
+
+            <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <UserAvatar
+                    name={fullName || "Student"}
+                    avatarUrl={avatarPreview}
+                    house={house}
+                    size="lg"
+                  />
+                  <div>
+                    <Label htmlFor="reg-avatar" className="text-sm font-bold text-foreground">
+                      Profile Picture <span className="font-normal text-muted-foreground">(Optional)</span>
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      JPG, PNG, or WebP up to 2 MB. Defaults to your initials if skipped.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    ref={avatarInputRef}
+                    id="reg-avatar"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleAvatarChange}
+                    className="hidden"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="min-h-[40px] font-semibold"
+                  >
+                    <Camera className="size-4 mr-1.5" />
+                    {avatarPreview ? "Change photo" : "Upload photo"}
+                  </Button>
+                  {avatarPreview && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setAvatarPreview(null);
+                        if (avatarInputRef.current) avatarInputRef.current.value = "";
+                      }}
+                      className="min-h-[40px] text-destructive hover:bg-destructive/10"
+                    >
+                      <Trash2 className="size-4 mr-1" /> Remove
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {errors.avatar && <FieldError message={errors.avatar} />}
             </div>
 
             <div className="space-y-1.5">

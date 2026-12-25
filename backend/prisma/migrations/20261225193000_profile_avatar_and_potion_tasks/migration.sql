@@ -1,0 +1,10 @@
+-- AlterTable
+ALTER TABLE `User` ADD COLUMN `avatarUrl` LONGTEXT NULL;
+
+-- AlterTable
+ALTER TABLE `LearningTask`
+  ADD COLUMN `day` VARCHAR(191) NOT NULL DEFAULT 'Monday',
+  ADD COLUMN `kind` VARCHAR(191) NOT NULL DEFAULT 'Practice',
+  ADD COLUMN `minutes` INTEGER NOT NULL DEFAULT 45,
+  ADD COLUMN `url` TEXT NULL,
+  ADD COLUMN `reason` TEXT NULL;

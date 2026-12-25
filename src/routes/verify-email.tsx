@@ -66,7 +66,7 @@ function VerifyEmail() {
     setBusy(true);
     try {
       const user = await api.auth.verifyEmail(email, code);
-      if (!useAppProfileName()) setProfile({ name: user.name });
+      if (!useAppProfileName()) setProfile({ name: user.name, ...(user.house ? { house: user.house } : {}) });
       toast.success("Email verified! Welcome to Alohomora! ✦");
       // Defer one tick so the session is settled before the guard reads it.
       setTimeout(() => window.location.assign("/onboarding"), 0);

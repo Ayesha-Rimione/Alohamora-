@@ -46,7 +46,7 @@ function MarauderMap() {
   const [gateOpen, setGateOpen] = useState(false);
 
   return (
-    <div className="flex h-[calc(100vh-64px)] w-full flex-col overflow-hidden">
+    <div className="flex h-[calc(100vh-140px)] min-h-[660px] w-full flex-col">
       {!gateOpen && <UnlockGate onReveal={() => setGateOpen(true)} />}
       <MarauderMapCanvas />
     </div>

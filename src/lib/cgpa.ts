@@ -27,6 +27,19 @@ export const DEFAULT_GRADE_SCALE: Record<string, number> = {
   F: 0.0,
 };
 
+export const GRADE_DESCRIPTIONS: Record<string, string> = {
+  "A+": "Outstanding",
+  A: "Excellent",
+  "A-": "Very Good",
+  "B+": "Good",
+  B: "Satisfactory",
+  "B-": "Above Average",
+  "C+": "Average",
+  C: "Below Average",
+  D: "Pass",
+  F: "Fail",
+};
+
 export const GRADE_OPTIONS: { letter: string; points: number; label: string }[] = [
   { letter: "A+", points: 4.0, label: "A+ (4.00) — Outstanding" },
   { letter: "A", points: 4.0, label: "A (4.00) — Excellent" },
@@ -39,6 +52,24 @@ export const GRADE_OPTIONS: { letter: string; points: number; label: string }[] 
   { letter: "D", points: 2.0, label: "D (2.00) — Pass" },
   { letter: "F", points: 0.0, label: "F (0.00) — Fail" },
 ];
+
+export function getGradeOptions(scale?: Record<string, number>): { letter: string; points: number; label: string }[] {
+  const activeScale = scale && Object.keys(scale).length > 0 ? scale : DEFAULT_GRADE_SCALE;
+  const order = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "D", "F"];
+  const keys = order.filter((k) => k in activeScale);
+  for (const k of Object.keys(activeScale)) {
+    if (!keys.includes(k)) keys.push(k);
+  }
+  return keys.map((letter) => {
+    const pts = activeScale[letter] ?? 0;
+    const desc = GRADE_DESCRIPTIONS[letter] ?? "";
+    return {
+      letter,
+      points: pts,
+      label: desc ? `${letter} (${pts.toFixed(2)}) — ${desc}` : `${letter} (${pts.toFixed(2)})`,
+    };
+  });
+}
 
 export interface CGPAResult {
   cgpa: number;

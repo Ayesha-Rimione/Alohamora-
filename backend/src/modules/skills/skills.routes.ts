@@ -18,6 +18,7 @@ router.put(
   validate({ body: updateSkillSchema }),
   skillsController.updateSkill,
 );
+router.delete("/me/skills/:skillId", requireAuth, skillsController.deleteSkill);
 router.post(
   "/me/skills/:skillId/evidence",
   requireAuth,

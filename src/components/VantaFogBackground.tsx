@@ -1,9 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { getHouseDefinition } from "@/config/houses";
+import { useApp } from "@/state/app-state";
 
 export function VantaFogBackground() {
+  const { state: appState } = useApp();
+  const houseDef = getHouseDefinition(appState.profile.house);
   const vantaRef = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<"loading" | "running" | "failed" | "reduced-motion">("loading");
+
+  const highlightHex = houseDef?.fogColors.highlight ?? 0x322146;
+  const midtoneHex = houseDef?.fogColors.midtone ?? 0x873d3d;
+  const lowlightHex = houseDef?.fogColors.lowlight ?? 0xaf870e;
 
   useEffect(() => {
     // 1. Check for reduced motion preference
@@ -50,9 +58,9 @@ export function VantaFogBackground() {
             gyroControls: false,
             minHeight: 200,
             minWidth: 200,
-            highlightColor: 0x322146,
-            midtoneColor: 0x873d3d,
-            lowlightColor: 0xaf870e,
+            highlightColor: highlightHex,
+            midtoneColor: midtoneHex,
+            lowlightColor: lowlightHex,
             baseColor: 0xf7eee9,
             speed: 1.2,
             zoom: 1.6,
@@ -81,17 +89,18 @@ export function VantaFogBackground() {
         }
       }
     };
-  }, []);
+  }, [highlightHex, midtoneHex, lowlightHex]);
 
-  // Static fallback for reduced-motion or failed initialization:
-  // Gradient using the exact colors on #f7eee9:
-  // highlightColor #322146, midtoneColor #873d3d, lowlightColor #af870e, baseColor #f7eee9
+  const hRgba = houseDef?.fogColors.highlightRgba ?? "rgba(50, 33, 70, 0.22)";
+  const mRgba = houseDef?.fogColors.midtoneRgba ?? "rgba(135, 61, 61, 0.25)";
+  const lRgba = houseDef?.fogColors.lowlightRgba ?? "rgba(175, 135, 14, 0.22)";
+
   const staticGradientStyle: React.CSSProperties = {
     backgroundColor: "#f7eee9",
     backgroundImage: `
-      radial-gradient(circle at 20% 30%, rgba(50, 33, 70, 0.22) 0%, transparent 60%),
-      radial-gradient(circle at 80% 40%, rgba(135, 61, 61, 0.25) 0%, transparent 65%),
-      radial-gradient(circle at 50% 85%, rgba(175, 135, 14, 0.22) 0%, transparent 60%)
+      radial-gradient(circle at 20% 30%, ${hRgba} 0%, transparent 60%),
+      radial-gradient(circle at 80% 40%, ${mRgba} 0%, transparent 65%),
+      radial-gradient(circle at 50% 85%, ${lRgba} 0%, transparent 60%)
     `,
   };
 

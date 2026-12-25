@@ -63,6 +63,19 @@ describe("calculateCGPA", () => {
     const result = calculateCGPA(courses, customScale);
     expect(result.cgpa).toBe(3.0);
   });
+
+  it("excludes zero-credit and not_completed courses and ignores personal ratings", () => {
+    const courses: CourseInput[] = [
+      { code: "CSC 183", name: "Programming C", credits: 3, status: "completed", grade: "A-", rating: 1 },
+      { code: "ART 103", name: "Professional Etiquette", credits: 0, status: "completed", grade: "A", rating: 5 },
+      { code: "CSC 283", name: "DBMS", credits: 3, status: "not_completed", grade: "", rating: 5 },
+    ];
+    const result = calculateCGPA(courses, UGC_GRADE_SCALE);
+    expect(result.totalCredits).toBe(3);
+    expect(result.cgpa).toBe(3.75); // rating=1 does not lower CGPA; 0-credit and not_completed excluded
+    expect(result.completedCourseCount).toBe(2);
+    expect(result.gradedCourseCount).toBe(1);
+  });
 });
 
 describe("calculateRequiredGpa", () => {

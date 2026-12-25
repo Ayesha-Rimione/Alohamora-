@@ -22,7 +22,7 @@ export function PageHeader({
       )}
       style={{
         backgroundColor: "rgba(255, 249, 239, 0.96)",
-        color: "#211631",
+        color: "var(--foreground)",
       }}
     >
       <div>

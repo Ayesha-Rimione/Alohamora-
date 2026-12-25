@@ -46,8 +46,35 @@ export const planSettingsSchema = z.object({
   variant: z.string().optional(),
 });
 
-export const toggleTaskSchema = z.object({
-  done: z.boolean(),
+export const VALID_WEEKDAYS = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+
+export const toggleTaskSchema = z
+  .object({
+    done: z.boolean().optional(),
+    day: z.enum(VALID_WEEKDAYS).optional(),
+    minutes: z.coerce.number().int().min(10).max(240).optional(),
+    week: z.coerce.number().int().min(1).max(12).optional(),
+  })
+  .refine(
+    (d) =>
+      d.done !== undefined ||
+      d.day !== undefined ||
+      d.minutes !== undefined ||
+      d.week !== undefined,
+    { message: "Provide at least one field to update on the learning session." },
+  );
+
+export const regeneratePlanSchema = z.object({
+  roleId: z.string().trim().min(1).default("aiml"),
+  hoursPerWeek: z.coerce.number().min(1).max(80).default(8),
 });
 
 export type OpportunityFilter = z.infer<typeof opportunityFilterSchema>;

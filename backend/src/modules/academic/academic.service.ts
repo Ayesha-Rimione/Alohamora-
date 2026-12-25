@@ -8,8 +8,32 @@ import type {
   ProfileUpdateInput,
 } from "./academic.schemas";
 
+export async function findUniversityIdByName(universityName?: string): Promise<string | null> {
+  if (!universityName || !universityName.trim()) return null;
+  const trimmed = universityName.trim();
+  const universities = await prisma.university.findMany({
+    where: { active: true },
+    select: { id: true, name: true, shortName: true, domain: true },
+  });
+
+  const lower = trimmed.toLowerCase();
+  const exact = universities.find(
+    (u) =>
+      u.name.toLowerCase() === lower ||
+      u.shortName.toLowerCase() === lower ||
+      lower.includes(u.shortName.toLowerCase()),
+  );
+  if (exact) return exact.id;
+
+  const prefix = lower.slice(0, 12);
+  const partial = universities.find(
+    (u) => u.name.toLowerCase().includes(prefix) || lower.includes(u.name.toLowerCase().slice(0, 12)),
+  );
+  return partial?.id ?? null;
+}
+
 export class AcademicService {
-  private async getStudentGradeScale(userId: string): Promise<Record<string, number>> {
+  async getStudentGradeScale(userId: string): Promise<Record<string, number>> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
       include: { university: true },
@@ -28,6 +52,30 @@ export class AcademicService {
     return UGC_GRADE_SCALE;
   }
 
+  async getUniversities() {
+    const list = await prisma.university.findMany({
+      where: { active: true },
+      orderBy: { name: "asc" },
+    });
+    return list.map((u) => {
+      let gradingScale = UGC_GRADE_SCALE;
+      if (u.gradingScaleJson) {
+        try {
+          gradingScale = JSON.parse(u.gradingScaleJson) as Record<string, number>;
+        } catch {
+          // keep default
+        }
+      }
+      return {
+        id: u.id,
+        name: u.name,
+        shortName: u.shortName,
+        domain: u.domain,
+        gradingScale,
+      };
+    });
+  }
+
   async getCourses(userId: string) {
     const courses = await prisma.course.findMany({
       where: { userId },
@@ -39,22 +87,42 @@ export class AcademicService {
       code: c.code,
       name: c.name,
       credits: c.credits,
+      status: (c.status === "not_completed" ? "not_completed" : "completed") as "completed" | "not_completed",
       grade: c.grade,
       semester: c.semesterName,
+      rating: c.rating ?? undefined,
       confidence: c.confidence,
     }));
   }
 
   async addCourse(userId: string, input: CourseInput) {
+    const normalizedCode = input.code.trim().toUpperCase();
+    const existing = await prisma.course.findUnique({
+      where: { userId_code: { userId, code: normalizedCode } },
+    });
+    if (existing) {
+      throw new AppError(
+        "conflict",
+        `Course '${normalizedCode}' is already in your academic record. Edit the existing record instead.`,
+        409,
+      );
+    }
+
+    const status = input.status ?? "completed";
+    const normalizedGrade = status === "completed" ? input.grade.trim().toUpperCase() : "";
+    const normalizedRating = input.rating ?? null;
+
     const course = await prisma.course.create({
       data: {
         userId,
-        code: input.code.toUpperCase(),
-        name: input.name,
+        code: normalizedCode,
+        name: input.name.trim(),
         credits: input.credits,
-        grade: input.grade.toUpperCase(),
-        semesterName: input.semester,
-        confidence: input.confidence,
+        status,
+        grade: normalizedGrade,
+        semesterName: input.semester.trim(),
+        rating: normalizedRating,
+        confidence: normalizedRating ?? input.confidence ?? 3,
       },
     });
 
@@ -63,8 +131,10 @@ export class AcademicService {
       code: course.code,
       name: course.name,
       credits: course.credits,
+      status: (course.status === "not_completed" ? "not_completed" : "completed") as "completed" | "not_completed",
       grade: course.grade,
       semester: course.semesterName,
+      rating: course.rating ?? undefined,
       confidence: course.confidence,
     };
   }
@@ -78,15 +148,46 @@ export class AcademicService {
       throw new AppError("forbidden", "You do not have permission to modify this course record", 403);
     }
 
+    const nextStatus = patch.status ?? (course.status === "not_completed" ? "not_completed" : "completed");
+    const nextCode = patch.code ? patch.code.trim().toUpperCase() : course.code;
+
+    if (nextCode !== course.code) {
+      const collision = await prisma.course.findUnique({
+        where: { userId_code: { userId, code: nextCode } },
+      });
+      if (collision) {
+        throw new AppError("conflict", `Course '${nextCode}' already exists in your record.`, 409);
+      }
+    }
+
+    let nextGrade = course.grade;
+    if (nextStatus === "not_completed") {
+      nextGrade = "";
+    } else if (patch.grade !== undefined) {
+      nextGrade = patch.grade.trim().toUpperCase();
+    }
+
+    if (nextStatus === "completed" && !nextGrade) {
+      throw new AppError("validation", "Grade letter is required when marking a course as completed.", 400);
+    }
+
+    const nextRating = patch.rating !== undefined ? patch.rating : course.rating;
+
     const updated = await prisma.course.update({
       where: { id: courseId },
       data: {
-        ...(patch.code ? { code: patch.code.toUpperCase() } : {}),
-        ...(patch.name ? { name: patch.name } : {}),
+        code: nextCode,
+        ...(patch.name ? { name: patch.name.trim() } : {}),
         ...(patch.credits !== undefined ? { credits: patch.credits } : {}),
-        ...(patch.grade ? { grade: patch.grade.toUpperCase() } : {}),
-        ...(patch.semester ? { semesterName: patch.semester } : {}),
-        ...(patch.confidence !== undefined ? { confidence: patch.confidence } : {}),
+        status: nextStatus,
+        grade: nextGrade,
+        ...(patch.semester ? { semesterName: patch.semester.trim() } : {}),
+        ...(patch.rating !== undefined ? { rating: nextRating } : {}),
+        ...(patch.confidence !== undefined
+          ? { confidence: patch.confidence }
+          : nextRating !== null && patch.rating !== undefined
+            ? { confidence: nextRating }
+            : {}),
       },
     });
 
@@ -95,8 +196,10 @@ export class AcademicService {
       code: updated.code,
       name: updated.name,
       credits: updated.credits,
+      status: (updated.status === "not_completed" ? "not_completed" : "completed") as "completed" | "not_completed",
       grade: updated.grade,
       semester: updated.semesterName,
+      rating: updated.rating ?? undefined,
       confidence: updated.confidence,
     };
   }
@@ -137,7 +240,18 @@ export class AcademicService {
     const courses = await prisma.course.findMany({ where: { userId } });
     const scale = await this.getStudentGradeScale(userId);
 
-    const result = calculateCGPA(courses, scale);
+    const result = calculateCGPA(
+      courses.map((c) => ({
+        code: c.code,
+        name: c.name,
+        credits: c.credits,
+        status: c.status,
+        grade: c.grade,
+        semester: c.semesterName,
+        rating: c.rating,
+      })),
+      scale,
+    );
 
     const profile = await prisma.academicProfile.findUnique({ where: { userId } });
     const targetCgpa = profile?.targetCgpa ?? 3.65;
@@ -152,6 +266,7 @@ export class AcademicService {
 
     return {
       ...result,
+      gradeScale: scale,
       targetCgpa,
       upcomingCredits,
       requiredGpaCalculation: requiredCalc,
@@ -175,7 +290,7 @@ export class AcademicService {
   async getProfile(userId: string) {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      include: { academicProfile: true },
+      include: { academicProfile: true, onboardingProgress: true },
     });
 
     if (!user) {
@@ -183,6 +298,7 @@ export class AcademicService {
     }
 
     const p = user.academicProfile;
+    const gradeScale = await this.getStudentGradeScale(userId);
 
     return {
       id: user.id,
@@ -190,7 +306,10 @@ export class AcademicService {
       email: user.email,
       university: user.universityName,
       studentId: user.studentId,
+      avatarUrl: user.avatarUrl ?? null,
+      house: p?.house ?? null,
       degree: p?.degree ?? "",
+      phone: p?.phone ?? "",
       academicYear: p?.academicYear ?? "",
       semester: p?.semester ?? "",
       weeklyHours: p?.weeklyHours ?? 8,
@@ -198,16 +317,21 @@ export class AcademicService {
       links: p?.links ?? "",
       targetCgpa: p?.targetCgpa ?? 0,
       upcomingCredits: p?.upcomingCredits ?? 0,
-      onboarded: p?.onboarded ?? false,
+      onboarded: Boolean(p?.onboarded || user.onboardingProgress?.completedAt),
       emailVerified: user.emailVerified,
+      gradeScale,
     };
   }
 
   async updateProfile(userId: string, patch: ProfileUpdateInput) {
-    if (patch.name) {
+    if (patch.name || patch.university) {
+      const uniId = patch.university ? await findUniversityIdByName(patch.university) : undefined;
       await prisma.user.update({
         where: { id: userId },
-        data: { fullName: patch.name },
+        data: {
+          ...(patch.name ? { fullName: patch.name } : {}),
+          ...(patch.university ? { universityName: patch.university, universityId: uniId } : {}),
+        },
       });
     }
 
@@ -215,7 +339,9 @@ export class AcademicService {
       where: { userId },
       create: {
         userId,
+        house: patch.house ?? null,
         degree: patch.degree ?? "",
+        phone: patch.phone ?? null,
         academicYear: patch.academicYear ?? "",
         semester: patch.semester ?? "",
         weeklyHours: patch.weeklyHours ?? 8,
@@ -226,7 +352,9 @@ export class AcademicService {
         onboarded: patch.onboarded ?? false,
       },
       update: {
+        ...(patch.house !== undefined ? { house: patch.house } : {}),
         ...(patch.degree !== undefined ? { degree: patch.degree } : {}),
+        ...(patch.phone !== undefined ? { phone: patch.phone || null } : {}),
         ...(patch.academicYear !== undefined ? { academicYear: patch.academicYear } : {}),
         ...(patch.semester !== undefined ? { semester: patch.semester } : {}),
         ...(patch.weeklyHours !== undefined ? { weeklyHours: patch.weeklyHours } : {}),
@@ -239,6 +367,7 @@ export class AcademicService {
     });
 
     const user = await prisma.user.findUnique({ where: { id: userId } });
+    const gradeScale = await this.getStudentGradeScale(userId);
 
     return {
       id: userId,
@@ -246,7 +375,10 @@ export class AcademicService {
       email: user?.email ?? "",
       university: user?.universityName ?? "",
       studentId: user?.studentId ?? "",
+      avatarUrl: user?.avatarUrl ?? null,
+      house: updatedProfile.house ?? null,
       degree: updatedProfile.degree,
+      phone: updatedProfile.phone ?? "",
       academicYear: updatedProfile.academicYear,
       semester: updatedProfile.semester,
       weeklyHours: updatedProfile.weeklyHours,
@@ -256,7 +388,17 @@ export class AcademicService {
       upcomingCredits: updatedProfile.upcomingCredits,
       onboarded: updatedProfile.onboarded,
       emailVerified: user?.emailVerified ?? false,
+      gradeScale,
     };
+  }
+
+  async updateAvatar(userId: string, avatarUrl: string | null) {
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { avatarUrl },
+      select: { avatarUrl: true },
+    });
+    return { avatarUrl: updated.avatarUrl ?? null };
   }
 
   async getCurriculum(query: { semesterLt?: number; semester?: number; q?: string }) {

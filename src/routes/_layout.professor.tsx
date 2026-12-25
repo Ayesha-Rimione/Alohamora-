@@ -5,6 +5,7 @@ import { MessageCircle, Send, Sparkles } from "lucide-react";
 import { PageHeader } from "@/components/PageHeader";
 import { DemoBadge } from "@/components/StatusPill";
 import { Owl } from "@/components/Owl";
+import { MarkdownMessage } from "@/components/professor/MarkdownMessage";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useApp } from "@/state/app-state";
@@ -126,7 +127,7 @@ function Professor() {
           id: Date.now() + 1,
           from: "owl",
           text: anyResult.reply,
-          sources: anyResult.sources,
+          ...(anyResult.sources ? { sources: anyResult.sources } : {}),
         },
       ]);
     } catch (err) {
@@ -162,13 +163,17 @@ function Professor() {
               )}
               <div
                 className={cn(
-                  "max-w-[85%] rounded-2xl px-5 py-4 text-base sm:text-lg leading-relaxed sm:max-w-[75%]",
+                  "min-w-0 max-w-[88%] rounded-2xl px-5 py-4 text-base sm:text-lg leading-relaxed sm:max-w-[78%]",
                   m.from === "owl" ? "bg-gold/15 text-foreground" : "bg-plum text-cream",
                 )}
               >
-                {m.text}
+                {m.from === "owl" ? (
+                  <MarkdownMessage content={m.text} />
+                ) : (
+                  <span className="whitespace-pre-wrap break-words">{m.text}</span>
+                )}
                 {m.sources && m.sources.length > 0 && (
-                  <p className="mt-2 text-sm text-muted-foreground border-t border-border/40 pt-1.5">
+                  <p className="mt-3 text-sm text-muted-foreground border-t border-border/40 pt-2">
                     Sources: {m.sources.join(", ")}
                   </p>
                 )}

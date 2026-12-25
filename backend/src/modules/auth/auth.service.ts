@@ -41,6 +41,7 @@ export class AuthService {
         email: input.email,
         studentId: input.studentId,
         passwordHash,
+        avatarUrl: input.avatarUrl ?? null,
         universityName: input.university,
         universityId: matchedUni?.id,
         emailVerified: false,
@@ -49,10 +50,11 @@ export class AuthService {
       },
     });
 
-    // Create empty initial academic profile for newly registered student
+    // Create empty initial academic profile for newly registered student with selected house
     await prisma.academicProfile.create({
       data: {
         userId: user.id,
+        house: input.house,
         degree: "",
         academicYear: "",
         semester: "",
@@ -112,6 +114,8 @@ export class AuthService {
         studentId: true,
         universityName: true,
         emailVerified: true,
+        avatarUrl: true,
+        academicProfile: { select: { house: true } },
       },
     });
 
@@ -130,6 +134,8 @@ export class AuthService {
         university: updatedUser.universityName,
         studentId: updatedUser.studentId,
         emailVerified: updatedUser.emailVerified,
+        avatarUrl: updatedUser.avatarUrl ?? null,
+        house: updatedUser.academicProfile?.house ?? null,
       },
     };
   }
@@ -166,6 +172,9 @@ export class AuthService {
       where: {
         OR: [{ email: identifier.toLowerCase() }, { studentId: identifier }],
       },
+      include: {
+        academicProfile: { select: { house: true } },
+      },
     });
 
     if (!user) {
@@ -196,6 +205,8 @@ export class AuthService {
         university: user.universityName,
         studentId: user.studentId,
         emailVerified: user.emailVerified,
+        avatarUrl: user.avatarUrl ?? null,
+        house: user.academicProfile?.house ?? null,
       },
     };
   }
@@ -260,6 +271,8 @@ export class AuthService {
         studentId: true,
         universityName: true,
         emailVerified: true,
+        avatarUrl: true,
+        academicProfile: { select: { house: true } },
       },
     });
 
@@ -272,6 +285,8 @@ export class AuthService {
       university: user.universityName,
       studentId: user.studentId,
       emailVerified: user.emailVerified,
+      avatarUrl: user.avatarUrl ?? null,
+      house: user.academicProfile?.house ?? null,
     };
   }
 }

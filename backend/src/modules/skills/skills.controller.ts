@@ -42,6 +42,15 @@ export class SkillsController {
     }
   }
 
+  async deleteSkill(req: Request, res: Response, next: NextFunction) {
+    try {
+      await skillsService.deleteUserSkill(req.user!.id, req.params.skillId as string);
+      return res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async addEvidence(req: Request, res: Response, next: NextFunction) {
     try {
       const evidence = await skillsService.addEvidence(

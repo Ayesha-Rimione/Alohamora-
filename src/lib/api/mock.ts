@@ -8,16 +8,22 @@ import {
   type AlohomoraApi,
   type AuthApi,
   type AuthUser,
+  type HogwartsHouse,
   type RegisterInput,
   type UserProfile,
+  type UniversityInfo,
+  type CurriculumCoursePayload,
   type SkillEntryPayload,
   type EvidenceItem,
+  type EvidenceType,
   type MapPayload,
+  type DeadlineRecord,
 } from "./types";
-import { findUniversity } from "@/config/universities";
+import { findUniversity, UNIVERSITIES } from "@/config/universities";
 import { CAREERS, getCareer, SKILLS } from "@/data/skills";
 import { DEFAULT_COURSES } from "@/data/courses";
-import { calculateCGPA, type CourseRecord } from "@/lib/cgpa";
+import { IUBAT_CSE_B231_CURRICULUM } from "@/data/iubat-curriculum";
+import { calculateCGPA, DEFAULT_GRADE_SCALE, type CourseRecord } from "@/lib/cgpa";
 import { computeSkillCoverage } from "@/lib/coverage";
 import { OPPORTUNITIES } from "@/data/opportunities";
 import { RESOURCES } from "@/data/resources";
@@ -37,6 +43,29 @@ let sessionEmail: string | null = "ayesha.rahman@iubat.edu";
 export const MOCK_DEMO_EMAIL = "ayesha.rahman@iubat.edu";
 export const MOCK_DEMO_PASSWORD = "alohomora123";
 
+const DEMO_HOUSE_KEY = "alohomora.demo.house";
+function readMockHouse(): HogwartsHouse {
+  try {
+    if (typeof window === "undefined") return "ravenclaw";
+    const stored = window.localStorage.getItem(DEMO_HOUSE_KEY);
+    if (stored === "gryffindor" || stored === "slytherin" || stored === "hufflepuff" || stored === "ravenclaw") {
+      return stored;
+    }
+  } catch {
+    // ignore
+  }
+  return "ravenclaw";
+}
+function writeMockHouse(house?: AuthUser["house"]) {
+  try {
+    if (typeof window !== "undefined" && house) {
+      window.localStorage.setItem(DEMO_HOUSE_KEY, house);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 if (!users.has(MOCK_DEMO_EMAIL)) {
   users.set(MOCK_DEMO_EMAIL, {
     id: "usr_mock_ayesha",
@@ -45,6 +74,7 @@ if (!users.has(MOCK_DEMO_EMAIL)) {
     university: "IUBAT — International University of Business Agriculture and Technology",
     studentId: "2210001",
     emailVerified: true,
+    house: readMockHouse(),
     password: MOCK_DEMO_PASSWORD,
     codeAttempts: 0,
   });
@@ -91,7 +121,14 @@ let mockSkills: Record<string, SkillEntryPayload> = {
   "portfolio-projects": { level: 0, status: "missing", confidence: 0, evidence: "" },
 };
 
-let mockDeadlines: DemoDeadline[] = [...DEMO_DEADLINES];
+let mockDeadlines: DeadlineRecord[] = DEMO_DEADLINES.map((d) => ({
+  id: d.id,
+  title: d.title,
+  course: d.course,
+  date: d.due,
+  type: d.kind,
+  status: "pending",
+}));
 let mockBookmarks = new Set<string>();
 
 const auth: AuthApi = {
@@ -108,10 +145,13 @@ const auth: AuthApi = {
       university: input.university,
       studentId: input.studentId.trim(),
       emailVerified: false,
+      house: input.house,
+      avatarUrl: input.avatarUrl ?? null,
       password: input.password,
       verificationCode: code,
       codeAttempts: 0,
     });
+    writeMockHouse(input.house);
     console.info(`[mock] Verification code for ${email}: ${code}`);
   },
 
@@ -209,8 +249,14 @@ export const mockApi: AlohomoraApi = {
     async updateProfile(patch: Partial<UserProfile>) {
       const u = await auth.getCurrentUser();
       if (!u) throw new ApiError("unauthorized", "Sign in required");
+      if (patch.house) {
+        const storedUser = users.get(u.email);
+        if (storedUser) storedUser.house = patch.house;
+        writeMockHouse(patch.house);
+      }
       return {
         ...u,
+        house: patch.house ?? u.house ?? null,
         degree: patch.degree ?? "B.Sc. in CSE",
         academicYear: patch.academicYear ?? "3rd year",
         semester: patch.semester ?? "5th semester",
@@ -219,6 +265,40 @@ export const mockApi: AlohomoraApi = {
         links: patch.links ?? "",
         onboarded: patch.onboarded ?? true,
       };
+    },
+    async uploadAvatar(input: File | string) {
+      const u = await auth.getCurrentUser();
+      if (!u) throw new ApiError("unauthorized", "Sign in required");
+      let url = "";
+      if (typeof input === "string") {
+        url = input;
+      } else {
+        url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result ?? ""));
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.readAsDataURL(input);
+        });
+      }
+      const storedUser = users.get(u.email);
+      if (storedUser) storedUser.avatarUrl = url;
+      return { avatarUrl: url || null };
+    },
+    async deleteAvatar() {
+      const u = await auth.getCurrentUser();
+      if (!u) throw new ApiError("unauthorized", "Sign in required");
+      const storedUser = users.get(u.email);
+      if (storedUser) storedUser.avatarUrl = null;
+      return { avatarUrl: null };
+    },
+    async getUniversities(): Promise<UniversityInfo[]> {
+      return UNIVERSITIES.map((u, idx) => ({
+        id: `uni-${idx}`,
+        name: u.name,
+        shortName: u.name.split(" ")[0] ?? u.name,
+        domain: u.emailDomains[0] ?? null,
+        gradingScale: DEFAULT_GRADE_SCALE,
+      }));
     },
   },
 
@@ -242,6 +322,32 @@ export const mockApi: AlohomoraApi = {
     },
     async deleteCourse(id: string) {
       mockCourses = mockCourses.filter((c) => c.id !== id);
+    },
+    async getCurriculum(params?: { semester?: number; q?: string }): Promise<CurriculumCoursePayload[]> {
+      let list = IUBAT_CSE_B231_CURRICULUM;
+      if (params?.semester !== undefined) {
+        list = list.filter((c) => c.semester === params.semester);
+      }
+      if (params?.q) {
+        const q = params.q.trim().toLowerCase();
+        list = list.filter((c) => c.code.toLowerCase().includes(q) || c.name.toLowerCase().includes(q));
+      }
+      return list.map((c) => ({
+        code: c.code,
+        name: c.name,
+        credits: c.credits,
+        semester: c.semester,
+        description: c.description,
+        topics: c.topics,
+        projects: c.projects,
+        co1: c.cos[0] ?? null,
+        co2: c.cos[1] ?? null,
+        co3: c.cos[2] ?? null,
+        co4: c.cos[3] ?? null,
+        co5: c.cos[4] ?? null,
+        program: "B.Sc. in CSE",
+        curriculumVersion: "B231",
+      }));
     },
   },
 
@@ -270,12 +376,21 @@ export const mockApi: AlohomoraApi = {
       mockSkills[skillId] = next;
       return next;
     },
-    async addEvidence(skillId: string, ev: { url: string; notes?: string }) {
+    async deleteSkill(skillId: string) {
+      delete mockSkills[skillId];
+      mockEvidence = mockEvidence.filter((e) => e.skillId !== skillId);
+    },
+    async addEvidence(
+      skillId: string,
+      ev: { type?: EvidenceType; title?: string; url?: string; notes?: string },
+    ) {
       const item: EvidenceItem = {
         id: `ev-${Date.now()}`,
         skillId,
-        url: ev.url,
-        notes: ev.notes,
+        type: ev.type ?? "project",
+        ...(ev.title ? { title: ev.title } : {}),
+        url: ev.url ?? "",
+        ...(ev.notes ? { notes: ev.notes } : {}),
         submittedAt: new Date().toISOString().split("T")[0]!,
         verified: false,
       };
@@ -313,22 +428,35 @@ export const mockApi: AlohomoraApi = {
 
   plan: {
     async getPlan(roleId: string, hoursPerWeek: number) {
-      const plan = generatePlan(roleId, mockSkills, hoursPerWeek, "balanced");
+      const weeks = generatePlan(roleId, mockSkills, hoursPerWeek, 0);
       return {
-        tasks: plan.weeks.flatMap((w) =>
+        planId: "mock-plan",
+        roleId,
+        hoursPerWeek,
+        tasks: weeks.flatMap((w, wi) =>
           w.tasks.map((t) => ({
             id: t.id,
-            week: w.week,
+            week: wi + 1,
+            day: t.day,
+            kind: t.kind,
             title: t.title,
-            skill: t.skill,
-            hours: t.hours,
+            skill: w.focusSkill,
+            hours: Math.max(1, Math.round(t.minutes / 60)),
+            minutes: t.minutes,
+            ...(t.url ? { url: t.url } : {}),
             done: false,
           })),
         ),
       };
     },
-    async updateSettings(_settings: { hoursPerWeek: number }) {},
-    async toggleTask(_taskId: string, _done: boolean) {},
+    async regeneratePlan(roleId: string, hoursPerWeek: number) {
+      return mockApi.plan.getPlan(roleId, hoursPerWeek, true);
+    },
+    async updateSettings(_settings: { hoursPerWeek: number; roleId?: string }) {},
+    async toggleTask(
+      _taskId: string,
+      _patch: boolean | { done?: boolean; day?: string; minutes?: number; week?: number },
+    ) {},
   },
 
   opportunities: {
@@ -350,12 +478,12 @@ export const mockApi: AlohomoraApi = {
     async getDeadlines() {
       return [...mockDeadlines];
     },
-    async addDeadline(d: Omit<DemoDeadline, "id">) {
-      const newD: DemoDeadline = { ...d, id: `dl-${Date.now()}` };
+    async addDeadline(d: Omit<DeadlineRecord, "id" | "status">) {
+      const newD: DeadlineRecord = { ...d, id: `dl-${Date.now()}`, status: "pending" };
       mockDeadlines.push(newD);
       return newD;
     },
-    async updateDeadline(id: string, patch: Partial<DemoDeadline>) {
+    async updateDeadline(id: string, patch: Partial<DeadlineRecord>) {
       const idx = mockDeadlines.findIndex((d) => d.id === id);
       if (idx === -1) throw new ApiError("not_found", "Deadline not found");
       mockDeadlines[idx] = { ...mockDeadlines[idx]!, ...patch };
@@ -368,7 +496,21 @@ export const mockApi: AlohomoraApi = {
 
   activity: {
     async getActivity() {
-      return { weeklyHours: 9.5, streakDays: 5, completedQuests: 4 };
+      const done = mockDeadlines.filter((d) => d.status === "completed").length;
+      return {
+        weeklyHours: 0,
+        streakDays: 0,
+        completedQuests: 0,
+        completedCoursesCount: mockCourses.length,
+        totalCoursesCount: mockCourses.length,
+        skillsCount: Object.keys(mockSkills).length,
+        evidenceCount: mockEvidence.length,
+        completedDeadlinesCount: done,
+        badgesEarnedCount: 0,
+        totalBadgesCount: 6,
+        achievements: [],
+        recentActivity: [],
+      };
     },
   },
 

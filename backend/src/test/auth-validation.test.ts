@@ -10,7 +10,7 @@ describe("registerSchema", () => {
   it("rejects short names", () => {
     const result = registerSchema.safeParse({
       fullName: "A", email: "a@uni.edu", studentId: "12345", password: "Password1!",
-      university: "Test University",
+      university: "Test University", house: "gryffindor",
     });
     expect(result.success).toBe(false);
   });
@@ -18,7 +18,7 @@ describe("registerSchema", () => {
   it("rejects invalid email", () => {
     const result = registerSchema.safeParse({
       fullName: "Ayesha Rahman", email: "not-an-email", studentId: "12345",
-      password: "Password1!", university: "Test University",
+      password: "Password1!", university: "Test University", house: "slytherin",
     });
     expect(result.success).toBe(false);
   });
@@ -26,19 +26,34 @@ describe("registerSchema", () => {
   it("rejects password shorter than 8 chars", () => {
     const result = registerSchema.safeParse({
       fullName: "Ayesha Rahman", email: "ayesha@iubat.edu", studentId: "12345",
-      password: "short", university: "Test University",
+      password: "short", university: "Test University", house: "hufflepuff",
     });
     expect(result.success).toBe(false);
+  });
+
+  it("rejects missing or invalid Hogwarts House", () => {
+    const missing = registerSchema.safeParse({
+      fullName: "Ayesha Rahman", email: "ayesha@iubat.edu", studentId: "2210001",
+      password: "StrongPass1!", university: "IUBAT",
+    });
+    expect(missing.success).toBe(false);
+
+    const invalid = registerSchema.safeParse({
+      fullName: "Ayesha Rahman", email: "ayesha@iubat.edu", studentId: "2210001",
+      password: "StrongPass1!", university: "IUBAT", house: "durmstrang",
+    });
+    expect(invalid.success).toBe(false);
   });
 
   it("normalises email to lowercase", () => {
     const result = registerSchema.safeParse({
       fullName: "Ayesha Rahman", email: "AYESHA@IUBAT.EDU", studentId: "2210001",
-      password: "StrongPass1!", university: "IUBAT",
+      password: "StrongPass1!", university: "IUBAT", house: "ravenclaw",
     });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.email).toBe("ayesha@iubat.edu");
+      expect(result.data.house).toBe("ravenclaw");
     }
   });
 });

@@ -35,7 +35,7 @@ export const Route = createFileRoute("/login")({
 
 function Login() {
   const navigate = useRouter().navigate;
-  const { state, setProfile } = useApp();
+  const { state, setProfile, refreshAccountProfile } = useApp();
   const { redirect } = Route.useSearch();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
@@ -53,8 +53,10 @@ function Login() {
     setBusy(true);
     try {
       const user = await api.auth.login(identifier, password);
-      // Prefill the app profile with the signed-in user's real name once.
-      if (!state.profile.name) setProfile({ name: user.name });
+      // Prefill the app profile and apply persisted Hogwarts House theme immediately.
+      if (!state.profile.name) setProfile({ name: user.name, ...(user.house ? { house: user.house } : {}) });
+      else if (user.house) setProfile({ house: user.house });
+      await refreshAccountProfile();
       toast.success(`Welcome back, ${user.name}! The door is open. ✦`);
       navigate({ href: safeRedirect(redirect) });
     } catch (err) {

@@ -9,11 +9,17 @@ import {
   type AuthUser,
   type RegisterInput,
   type UserProfile,
+  type UniversityInfo,
+  type CurriculumCoursePayload,
   type SkillEntryPayload,
   type EvidenceItem,
+  type EvidenceType,
   type MapPayload,
   type OnboardingState,
   type SaveOnboardingPayload,
+  type PlanResponse,
+  type DeadlineRecord,
+  type ActivityResponse,
 } from "./types";
 import type { CourseRecord, CGPAResult } from "@/lib/cgpa";
 import type { CareerDef } from "@/data/skills";
@@ -111,10 +117,57 @@ export const realApi: AlohomoraApi = {
       return request<UserProfile | null>("/me");
     },
     async updateProfile(patch: Partial<UserProfile>) {
-      return request<UserProfile>("/me/profile", {
+      const updated = await request<UserProfile>("/me/profile", {
         method: "PUT",
         body: JSON.stringify(patch),
       });
+      cachedUser = updated;
+      return updated;
+    },
+    async uploadAvatar(input: File | string) {
+      if (typeof input === "string") {
+        const res = await request<{ avatarUrl: string | null }>("/me/avatar", {
+          method: "POST",
+          body: JSON.stringify({ avatarUrl: input }),
+        });
+        cachedUser = undefined;
+        return res;
+      }
+      const form = new FormData();
+      form.append("avatar", input);
+      let res: Response;
+      try {
+        res = await fetch(`${API_URL}/me/avatar`, {
+          method: "POST",
+          credentials: "include",
+          body: form,
+        });
+      } catch {
+        throw new ApiError("network", "Can't reach the server. Check your connection and try again.");
+      }
+      if (!res.ok) {
+        let message = "Could not upload profile photo.";
+        try {
+          const body = (await res.json()) as { message?: string };
+          if (body.message) message = body.message;
+        } catch {
+          // ignore
+        }
+        throw new ApiError("validation", message, res.status);
+      }
+      const data = (await res.json()) as { avatarUrl: string | null };
+      cachedUser = undefined;
+      return data;
+    },
+    async deleteAvatar() {
+      const res = await request<{ avatarUrl: string | null }>("/me/avatar", {
+        method: "DELETE",
+      });
+      cachedUser = undefined;
+      return res;
+    },
+    async getUniversities() {
+      return request<UniversityInfo[]>("/universities");
     },
   },
 
@@ -136,6 +189,13 @@ export const realApi: AlohomoraApi = {
     },
     async deleteCourse(id: string) {
       return request<void>(`/courses/${id}`, { method: "DELETE" });
+    },
+    async getCurriculum(params?: { semester?: number; q?: string }) {
+      const q = new URLSearchParams();
+      if (params?.semester !== undefined) q.set("semester", String(params.semester));
+      if (params?.q) q.set("q", params.q);
+      const qs = q.toString() ? `?${q.toString()}` : "";
+      return request<CurriculumCoursePayload[]>(`/curriculum${qs}`);
     },
   },
 
@@ -164,7 +224,13 @@ export const realApi: AlohomoraApi = {
         body: JSON.stringify(entry),
       });
     },
-    async addEvidence(skillId: string, ev: { url: string; notes?: string }) {
+    async deleteSkill(skillId: string) {
+      return request<void>(`/me/skills/${skillId}`, { method: "DELETE" });
+    },
+    async addEvidence(
+      skillId: string,
+      ev: { type?: EvidenceType; title?: string; url?: string; notes?: string },
+    ) {
       return request<EvidenceItem>(`/me/skills/${skillId}/evidence`, {
         method: "POST",
         body: JSON.stringify(ev),
@@ -183,21 +249,30 @@ export const realApi: AlohomoraApi = {
   },
 
   plan: {
-    async getPlan(roleId: string, hoursPerWeek: number) {
-      return request<{ tasks: Array<{ id: string; week: number; title: string; skill: string; hours: number; done: boolean }> }>(
-        `/me/plan?roleId=${encodeURIComponent(roleId)}&hours=${hoursPerWeek}`,
-      );
+    async getPlan(roleId: string, hoursPerWeek: number, regenerate = false) {
+      const qs = `roleId=${encodeURIComponent(roleId)}&hours=${hoursPerWeek}${regenerate ? "&regenerate=true" : ""}`;
+      return request<PlanResponse>(`/me/plan?${qs}`);
     },
-    async updateSettings(settings: { hoursPerWeek: number }) {
+    async regeneratePlan(roleId: string, hoursPerWeek: number) {
+      return request<PlanResponse>("/me/plan/regenerate", {
+        method: "POST",
+        body: JSON.stringify({ roleId, hoursPerWeek }),
+      });
+    },
+    async updateSettings(settings: { hoursPerWeek: number; roleId?: string }) {
       return request<void>("/me/plan/settings", {
         method: "PUT",
         body: JSON.stringify(settings),
       });
     },
-    async toggleTask(taskId: string, done: boolean) {
+    async toggleTask(
+      taskId: string,
+      patch: boolean | { done?: boolean; day?: string; minutes?: number; week?: number },
+    ) {
+      const body = typeof patch === "boolean" ? { done: patch } : patch;
       return request<void>(`/me/plan/tasks/${taskId}`, {
         method: "PATCH",
-        body: JSON.stringify({ done }),
+        body: JSON.stringify(body),
       });
     },
   },
@@ -230,16 +305,16 @@ export const realApi: AlohomoraApi = {
 
   deadlines: {
     async getDeadlines() {
-      return request<DemoDeadline[]>("/me/deadlines");
+      return request<DeadlineRecord[]>("/me/deadlines");
     },
-    async addDeadline(deadline: Omit<DemoDeadline, "id">) {
-      return request<DemoDeadline>("/me/deadlines", {
+    async addDeadline(deadline: Omit<DeadlineRecord, "id" | "status">) {
+      return request<DeadlineRecord>("/me/deadlines", {
         method: "POST",
         body: JSON.stringify(deadline),
       });
     },
-    async updateDeadline(id: string, patch: Partial<DemoDeadline>) {
-      return request<DemoDeadline>(`/me/deadlines/${id}`, {
+    async updateDeadline(id: string, patch: Partial<DeadlineRecord>) {
+      return request<DeadlineRecord>(`/me/deadlines/${id}`, {
         method: "PATCH",
         body: JSON.stringify(patch),
       });
@@ -251,7 +326,7 @@ export const realApi: AlohomoraApi = {
 
   activity: {
     async getActivity() {
-      return request<{ weeklyHours: number; streakDays: number; completedQuests: number }>("/me/activity");
+      return request<ActivityResponse>("/me/activity");
     },
   },
 

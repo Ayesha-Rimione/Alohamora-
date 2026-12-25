@@ -72,23 +72,23 @@
 :root {
   --radius: 0.75rem;
 
-  /* Surfaces & text — Solid cream #FFF9EF for cards with 96% opacity, plum text #211631 */
+  /* Surfaces & text — Solid cream #FFF9EF for cards, parchment #F7F0E3 preserved across all houses */
   --background: oklch(0.957 0.019 83.1); /* parchment fallback */
-  --foreground: #211631; /* plum-deep */
+  --foreground: #211631; /* ink color adapts per house */
   --card: #FFF9EF; /* solid cream */
-  --card-foreground: #211631; /* plum-deep */
+  --card-foreground: #211631;
   --popover: #FFF9EF;
   --popover-foreground: #211631;
 
-  /* Primary = antique gold for important actions */
+  /* Primary = antique gold for primary actions; dark panel tokens switch per Hogwarts House */
   --primary: oklch(0.852 0.107 88.5); /* gold */
   --primary-foreground: oklch(0.229 0.052 301.2);
-  --secondary: oklch(0.747 0.085 303.7); /* lavender */
+  --secondary: oklch(0.747 0.085 303.7); /* soft house highlight on dark panels */
   --secondary-foreground: oklch(0.229 0.052 301.2);
 
   --muted: oklch(0.925 0.024 83);
-  --muted-foreground: oklch(0.45 0.05 300);
-  --accent: oklch(0.401 0.114 303.4); /* purple-rich */
+  --muted-foreground: oklch(0.45 0.04 75);
+  --accent: oklch(0.401 0.114 303.4); /* house accent */
   --accent-foreground: oklch(0.984 0.015 80.7);
   --destructive: oklch(0.55 0.19 25);
   --destructive-foreground: oklch(0.984 0.015 80.7);
@@ -99,22 +99,120 @@
   --input: oklch(0.86 0.045 83);
   --ring: oklch(0.679 0.106 81.4); /* gold-muted */
 
-  /* Raw brand tokens */
-  --plum: oklch(0.229 0.052 301.2);
-  --plum-deep: oklch(0.229 0.052 301.2);
-  --plum-dark: oklch(0.278 0.059 306.8);
-  --purple-rich: oklch(0.401 0.114 303.4);
-  --lavender: oklch(0.747 0.085 303.7);
+  /* House-customizable accent tokens (default pre-login: classic Alohomora plum) */
+  --plum: #2e1d44;
+  --plum-deep: #211631;
+  --plum-dark: #30203F;
+  --purple-rich: #553579;
+  --lavender: #B8A0D9;
+  --house-badge-bg: #2e1d44;
+  --house-badge-fg: #EBCB7A;
+  --house-border-soft: rgba(184, 160, 217, 0.25);
+  --house-shadow-rgb: 85, 53, 121;
+
   --parchment: oklch(0.957 0.019 83.1);
   --gold: oklch(0.852 0.107 88.5);
   --gold-muted: oklch(0.679 0.106 81.4);
   --gold-soft: oklch(0.91 0.07 88);
   --cream: oklch(0.984 0.015 80.7);
-  --fairy: oklch(0.713 0.043 306.3);
+  --fairy: oklch(0.76 0.035 80);
 
-  --shadow-magic: 0 10px 30px -12px oklch(0.401 0.114 303.4 / 0.25);
+  --shadow-magic: 0 10px 30px -12px rgba(var(--house-shadow-rgb), 0.28);
   --shadow-gold-glow: 0 0 0 1px oklch(0.852 0.107 88.5 / 0.55), 0 4px 20px -4px oklch(0.679 0.106 81.4 / 0.45);
 }
+
+/* ---------- Hogwarts House Palettes (Pantone-inspired, WCAG AA contrast) ---------- */
+
+:root[data-house="gryffindor"] {
+  --foreground: #2d0b10;
+  --card-foreground: #2d0b10;
+  --popover-foreground: #2d0b10;
+  --primary-foreground: #2d0b10;
+  --secondary: #eab4ac;
+  --secondary-foreground: #380911;
+  --accent: #7a1c28;
+  --accent-foreground: #fff9ef;
+  --plum: #4d0f18;
+  --plum-deep: #36080f;
+  --plum-dark: #611520;
+  --purple-rich: #8c202e;
+  --lavender: #eab4ac;
+  --house-badge-bg: #7a1c28;
+  --house-badge-fg: #fff9ef;
+  --house-border-soft: rgba(235, 203, 122, 0.28);
+  --house-shadow-rgb: 122, 28, 40;
+  --ring: #8c202e;
+}
+
+:root[data-house="slytherin"] {
+  --foreground: #0b2217;
+  --card-foreground: #0b2217;
+  --popover-foreground: #0b2217;
+  --primary-foreground: #0b2217;
+  --secondary: #a4d6ba;
+  --secondary-foreground: #082217;
+  --accent: #175438;
+  --accent-foreground: #fff9ef;
+  --plum: #113826;
+  --plum-deep: #082217;
+  --plum-dark: #164832;
+  --purple-rich: #1e6b48;
+  --lavender: #a4d6ba;
+  --house-badge-bg: #175438;
+  --house-badge-fg: #fff9ef;
+  --house-border-soft: rgba(164, 214, 186, 0.28);
+  --house-shadow-rgb: 23, 84, 56;
+  --ring: #1e6b48;
+}
+
+:root[data-house="hufflepuff"] {
+  --foreground: #2b1d02;
+  --card-foreground: #2b1d02;
+  --popover-foreground: #2b1d02;
+  --primary: #e2af26;
+  --primary-foreground: #291b02;
+  --secondary: #f4d04d;
+  --secondary-foreground: #291b02;
+  --accent: #8a6006;
+  --accent-foreground: #fff9ef;
+  --plum: #4a3405;
+  --plum-deep: #342403;
+  --plum-dark: #5c4107;
+  --purple-rich: #825a06;
+  --lavender: #f4d04d;
+  --house-badge-bg: #e2af26;
+  --house-badge-fg: #291b02;
+  --house-border-soft: rgba(244, 208, 77, 0.35);
+  --house-shadow-rgb: 148, 104, 12;
+  --ring: #b37f0b;
+}
+
+:root[data-house="ravenclaw"] {
+  --foreground: #0d1c38;
+  --card-foreground: #0d1c38;
+  --popover-foreground: #0d1c38;
+  --primary-foreground: #0d1c38;
+  --secondary: #a2bfe8;
+  --secondary-foreground: #0a1833;
+  --accent: #16356b;
+  --accent-foreground: #fff9ef;
+  --plum: #112750;
+  --plum-deep: #0a1833;
+  --plum-dark: #18366d;
+  --purple-rich: #214a8e;
+  --lavender: #a2bfe8;
+  --house-badge-bg: #16356b;
+  --house-badge-fg: #fff9ef;
+  --house-border-soft: rgba(162, 191, 232, 0.28);
+  --house-shadow-rgb: 22, 53, 107;
+  --ring: #214a8e;
+}
+
+/* Dark mode compatibility for house themes if .dark class is enabled */
+.dark:root[data-house="gryffindor"] { --background: #1a070a; --card: #270b10; --popover: #270b10; --foreground: #fff4ec; --card-foreground: #fff4ec; --popover-foreground: #fff4ec; --border: rgba(235, 180, 172, 0.25); }
+.dark:root[data-house="slytherin"]  { --background: #061710; --card: #0c261b; --popover: #0c261b; --foreground: #eef9f2; --card-foreground: #eef9f2; --popover-foreground: #eef9f2; --border: rgba(164, 214, 186, 0.25); }
+.dark:root[data-house="hufflepuff"] { --background: #1b1403; --card: #291f05; --popover: #291f05; --foreground: #fff7e0; --card-foreground: #fff7e0; --popover-foreground: #fff7e0; --border: rgba(244, 208, 77, 0.25); }
+.dark:root[data-house="ravenclaw"]  { --background: #071022; --card: #0d1d3d; --popover: #0d1d3d; --foreground: #eff5ff; --card-foreground: #eff5ff; --popover-foreground: #eff5ff; --border: rgba(162, 191, 232, 0.25); }
 
 @layer base {
   * {
@@ -147,7 +245,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: oklch(0.747 0.085 303.7 / 0.6) transparent;
+    scrollbar-color: var(--lavender) transparent;
   }
 
   /* Form controls and readable surfaces:
@@ -368,6 +466,85 @@
   background-size: 2px 12px;
   background-repeat: repeat-y;
   width: 2px;
+}
+
+/* ---------- Professor Who? Markdown & Syntax Highlighting ---------- */
+.professor-markdown pre > code {
+  display: block;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  color: #f7f0e3 !important;
+  font-weight: 400 !important;
+  white-space: pre;
+}
+
+.professor-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.4rem 0;
+  margin: 0.75rem 0;
+}
+
+.professor-markdown .hljs-comment,
+.professor-markdown .hljs-quote {
+  color: var(--lavender);
+  font-style: italic;
+}
+
+.professor-markdown .hljs-keyword,
+.professor-markdown .hljs-selector-tag,
+.professor-markdown .hljs-subst {
+  color: #ebcb7a;
+  font-weight: 600;
+}
+
+.professor-markdown .hljs-string,
+.professor-markdown .hljs-doctag,
+.professor-markdown .hljs-regexp {
+  color: #9ae6b4;
+}
+
+.professor-markdown .hljs-number,
+.professor-markdown .hljs-literal,
+.professor-markdown .hljs-variable,
+.professor-markdown .hljs-template-variable {
+  color: #f6ad55;
+}
+
+.professor-markdown .hljs-title,
+.professor-markdown .hljs-section,
+.professor-markdown .hljs-title.function_,
+.professor-markdown .hljs-selector-id {
+  color: #90cdf4;
+  font-weight: 600;
+}
+
+.professor-markdown .hljs-type,
+.professor-markdown .hljs-class .hljs-title,
+.professor-markdown .hljs-built_in {
+  color: #fbd38d;
+}
+
+.professor-markdown .hljs-attr,
+.professor-markdown .hljs-attribute,
+.professor-markdown .hljs-property {
+  color: #d6bcfa;
+}
+
+.professor-markdown .hljs-meta {
+  color: #e9d8fd;
+}
+
+.professor-markdown .hljs-addition {
+  background-color: rgba(57, 131, 102, 0.25);
+  color: #c6f6d5;
+}
+
+.professor-markdown .hljs-deletion {
+  background-color: rgba(229, 62, 62, 0.25);
+  color: #fed7d7;
 }
 
 @media (prefers-reduced-motion: reduce) {
